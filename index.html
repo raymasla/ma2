@@ -551,43 +551,75 @@ input:focus,select:focus{border-color:#8b5cf6;box-shadow:0 0 0 3px rgba(139,92,2
 .mjt.angang-hidden{font-size:.75em;}
 
 #chi-modal{
-  position:fixed;top:0;left:0;right:0;z-index:3000;
-  display:none;justify-content:center;align-items:flex-start;
-  padding:calc(4px + env(safe-area-inset-top,0px)) 6px 0;
-  background:transparent;pointer-events:none;
+  position:fixed;inset:0;width:100%;height:100vh;height:100dvh;z-index:3000;
+  display:none;flex-direction:column;justify-content:space-between;align-items:center;
+  background:rgba(2,6,23,.68);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);
+  animation:fadeIn .2s ease-out;
 }
 #chi-modal.show{display:flex;}
-#chi-modal .box{
-  pointer-events:auto;width:100%;max-width:95vw;
-  background:linear-gradient(145deg,#1e293b,#0f172a);
-  border:2px solid #facc15;border-radius:12px;
-  padding:10px 12px 12px;
-  box-shadow:0 6px 24px rgba(0,0,0,.5);
+#chi-modal .chi-top-zone{
+  flex:1;width:100%;display:flex;align-items:center;justify-content:center;
+  padding:calc(12px + env(safe-area-inset-top,0px)) 10px 8px;
+  overflow-y:auto;
 }
-#chi-modal h4{margin:0 0 8px;color:#facc15;text-align:center;font-size:.92em;}
+#chi-modal .box{
+  pointer-events:auto;width:100%;max-width:min(440px,95vw);
+  background:linear-gradient(145deg,#1e293b,#0f172a);
+  border:2px solid #facc15;border-radius:16px;
+  padding:14px 14px 12px;
+  box-shadow:0 10px 32px rgba(0,0,0,.75),0 0 20px rgba(250,204,21,.25);
+  animation:popIn .22s ease-out;
+}
+#chi-modal h4{margin:0 0 10px;color:#facc15;text-align:center;font-size:1em;letter-spacing:.5px;}
 #chi-modal .opts{
   display:flex;flex-direction:row;flex-wrap:wrap;
-  justify-content:center;gap:10px;margin-bottom:8px;
+  justify-content:center;gap:10px;margin-bottom:10px;
 }
 #chi-modal .opt-btn{
-  display:flex;align-items:center;justify-content:center;gap:2px;
-  background:rgba(14,165,233,.12);border:2px solid #0ea5e9;
-  border-radius:10px;padding:6px 8px;cursor:pointer;
-  transition:transform .15s,box-shadow .15s;
+  display:flex;align-items:center;justify-content:center;gap:3px;
+  background:rgba(14,165,233,.14);border:2px solid #0ea5e9;
+  border-radius:12px;padding:7px 9px;cursor:pointer;
+  transition:transform .15s,box-shadow .15s,background .15s;
 }
-#chi-modal .opt-btn:hover{
+#chi-modal .opt-btn:hover,#chi-modal .opt-btn:active{
   transform:scale(1.04);
-  box-shadow:0 0 16px rgba(14,165,233,.45);
-  background:rgba(14,165,233,.22);
+  box-shadow:0 0 16px rgba(14,165,233,.5);
+  background:rgba(14,165,233,.26);
 }
 #chi-modal .opt-btn .mjt-chi{
   width:clamp(34px,8.5vw,48px);height:clamp(46px,11.5vw,64px);
   font-size:clamp(40px,10vw,56px);margin-left:0 !important;
   cursor:pointer;pointer-events:none;
 }
+#chi-modal .opt-btn .mjt-chi.chi-target{
+  border:2px solid #facc15;
+  box-shadow:0 0 10px rgba(250,204,21,.75);
+  transform:translateY(-3px);
+}
 #chi-modal .pass-btn{
-  background:#64748b;color:#fff;border:none;border-radius:8px;
-  padding:8px 16px;width:100%;cursor:pointer;font-family:inherit;font-size:.9em;
+  background:#64748b;color:#fff;border:none;border-radius:10px;
+  padding:9px 16px;width:100%;cursor:pointer;font-family:inherit;font-size:.95em;font-weight:bold;
+}
+#chi-modal .pass-btn:hover{background:#475569;}
+#chi-modal .chi-hand-dock{
+  width:100%;flex-shrink:0;
+  background:linear-gradient(180deg,rgba(15,23,42,.95),rgba(6,78,59,.97));
+  border-top:2px solid rgba(250,204,21,.5);
+  padding:8px 8px calc(10px + env(safe-area-inset-bottom,0px));
+  box-shadow:0 -8px 28px rgba(0,0,0,.7);
+}
+#chi-modal .chi-hand-label{
+  font-size:.78em;color:#fde68a;text-align:center;margin-bottom:6px;font-weight:bold;
+}
+#chi-modal .chi-hand-tiles{
+  display:flex;flex-wrap:wrap;justify-content:center;align-items:flex-end;
+  gap:4px 3px;max-width:600px;margin:0 auto;
+}
+#chi-modal .chi-hand-tiles .mjt{
+  margin-left:0 !important;cursor:default;pointer-events:none;
+  width:clamp(32px,8.5vw,44px);
+  height:clamp(44px,11.5vw,60px);
+  font-size:clamp(38px,10vw,52px);
 }
 
 /* ===== 勝利畫面 ===== */
@@ -716,7 +748,7 @@ input:focus,select:focus{border-color:#8b5cf6;box-shadow:0 0 0 3px rgba(139,92,2
 
   <div id="b2-wrapper" class="hidden">
     <div class="b2-header">
-      <span id="b2-hdr-left" style="font-weight:bold;">等待玩家...</span>
+      <span id="b2-hdr-left" style="font-weight:bold;">等待其他玩家...</span>
       <span id="b2-hdr-right" style="color:var(--muted);font-size:.85em;"></span>
     </div>
     <div class="b2-opps" id="b2-opps"></div>
@@ -736,13 +768,6 @@ input:focus,select:focus{border-color:#8b5cf6;box-shadow:0 0 0 3px rgba(139,92,2
   </div>
 
   <div id="mj-wrapper" class="hidden">
-    <div id="chi-modal">
-      <div class="box">
-        <h4>選擇吃牌組合</h4>
-        <div class="opts" id="chi-opts"></div>
-        <button class="pass-btn" onclick="closeChiModal(true)">PASS</button>
-      </div>
-    </div>
     <div class="mj-header">
       <span class="mj-chip" id="mj-banker">🏦 莊: -</span>
       <span class="mj-chip" id="mj-wind">🌀目前: 東</span>
@@ -764,6 +789,8 @@ input:focus,select:focus{border-color:#8b5cf6;box-shadow:0 0 0 3px rgba(139,92,2
       <button id="mj-btn-start"   class="gbtn gbtn-start  hidden" onclick="mjStart()">開始麻將</button>
       <button id="mj-btn-draw"    class="gbtn gbtn-purple hidden" onclick="mjDraw()">摸牌</button>
       <button id="mj-btn-discard" class="gbtn gbtn-play   hidden" onclick="mjDiscard()">打牌</button>
+      <button id="mj-btn-angang"  class="gbtn gbtn-purple hidden" onclick="mjAnGang()">暗槓</button>
+      <button id="mj-btn-addgang" class="gbtn gbtn-gold   hidden" onclick="mjAddGang()">加槓</button>
     </div>
     <div class="act-overlay hidden" id="mj-actions"></div>
     <div style="margin:6px 0 0;font-size:.78em;color:var(--muted);text-align:left;padding-left:6px;">🌸 我的花牌</div>
@@ -787,6 +814,20 @@ input:focus,select:focus{border-color:#8b5cf6;box-shadow:0 0 0 3px rgba(139,92,2
       <input id="chatInput" type="text" placeholder="輸入訊息..." onkeypress="if(event.key==='Enter')sendMsg()">
       <button onclick="sendMsg()">傳送</button>
     </div>
+  </div>
+</div>
+
+<div id="chi-modal">
+  <div class="chi-top-zone">
+    <div class="box">
+      <h4 id="chi-modal-title">選擇吃牌組合</h4>
+      <div class="opts" id="chi-opts"></div>
+      <button class="pass-btn" onclick="closeChiModal(true)">PASS</button>
+    </div>
+  </div>
+  <div class="chi-hand-dock">
+    <div class="chi-hand-label">🀄 我的手牌</div>
+    <div class="chi-hand-tiles" id="chi-hand-tiles"></div>
   </div>
 </div>
 
@@ -887,8 +928,47 @@ window.toggleDiscard = () => {
 
 const DB = { big2: 'big_2_room', mahjong: 'majong_room' };
 const ROOM_SEAT_PREFIX = 'lockedSeatKey';
+const ROOM_CREATOR_PREFIX = 'roomCreatorKey';
 const MJ_ACTION_TIMEOUT = 20000;
-const MJ_DEAD_WALL = 16; 
+const MJ_DEAD_WALL = 16;
+let pendingCreatorRoomId = null;
+
+function creatorStorageKey(dbKey, id){ return `${ROOM_CREATOR_PREFIX}:${dbKey}:${id}`; }
+
+function isRoomCreator(d, key = currentKey){
+  if(!d || !key) return false;
+  if(d.creatorKey) return d.creatorKey === key;
+  const entries = Object.entries(d.users || {}).filter(([, u]) => u);
+  if(!entries.length) return false;
+  entries.sort((a, b) => (a[1].joinedAt || 0) - (b[1].joinedAt || 0));
+  return entries[0][0] === key;
+}
+
+function secureRandomInt(max){
+  if(max <= 1) return 0;
+  if(typeof crypto !== 'undefined' && crypto.getRandomValues){
+    const arr = new Uint32Array(1);
+    const limit = Math.floor(0x100000000 / max) * max;
+    let r;
+    do {
+      crypto.getRandomValues(arr);
+      r = arr[0];
+    } while(r >= limit);
+    return r % max;
+  }
+  return Math.floor(Math.random() * max);
+}
+
+function fisherYatesShuffle(list){
+  const a = [...list];
+  for(let i = a.length - 1; i > 0; i--){
+    const j = secureRandomInt(i + 1);
+    const tmp = a[i];
+    a[i] = a[j];
+    a[j] = tmp;
+  }
+  return a;
+}
 
 function mjShouldRyukyoku(deck){ return !deck || deck.length <= MJ_DEAD_WALL; }
 function mjRyukyokuPayload(extra={}){
@@ -1012,6 +1092,8 @@ window.doCreateRoom = () => {
   const pass = document.getElementById('roomPass').value;
   const dbKey = DB[selGameType];
   const r     = push(ref(db, dbKey));
+  pendingCreatorRoomId = r.key;
+  localStorage.setItem(creatorStorageKey(dbKey, r.key), '1');
   set(r, {
     name, password: pass, type: selGameType,
     users:{}, gameState:'waiting', chat:{},
@@ -1085,6 +1167,15 @@ async function enterRoom(id, dbKey) {
     await set(uRef, { name: myName, online: true, joinedAt: Date.now() });
   }
   localStorage.setItem(seatStorageKey(dbKey,id), currentKey);
+  const isCreatorClient = pendingCreatorRoomId === id
+    || localStorage.getItem(creatorStorageKey(dbKey, id)) === '1'
+    || (!roomData.creatorKey && Object.keys(roomData.users || {}).length === 0);
+  if (isCreatorClient && roomData.creatorKey !== currentKey) {
+    pendingCreatorRoomId = null;
+    localStorage.setItem(creatorStorageKey(dbKey, id), '1');
+    await update(ref(db, `${dbKey}/${id}`), { creatorKey: currentKey });
+    roomData.creatorKey = currentKey;
+  }
   onDisconnect(uRef).update({ online: false });
   clearInterval(presenceTimer);
   presenceTimer = setInterval(()=>{
@@ -1131,7 +1222,7 @@ const isRed = s => s==='♦'||s==='♥';
 function b2Deck() {
   const d=[];
   B2R.forEach(r=>B2S.forEach(s=>d.push({rank:r,suit:s})));
-  return d.sort(()=>Math.random()-.5);
+  return fisherYatesShuffle(fisherYatesShuffle(d));
 }
 
 function b2Sort(hand) { return [...hand].sort((a,b)=>b2cv(a)-b2cv(b)); }
@@ -1222,43 +1313,76 @@ function b2RankingText(d){
 window.b2Start = async () => {
   if(b2Busy) return;
   const d=roomCache;
+  if(!d || (d.gameState!=='waiting' && d.gameState!=='ended')) return;
+  if(d.gameState==='waiting' && !isRoomCreator(d)){
+    alert('等待房主開始！');
+    return;
+  }
   const uList=Object.entries(d.users||{}).filter(([,u])=>u&&u.online!==false);
   if(uList.length<2){alert('至少2位玩家！');return;}
   if(uList.length>4){alert('大老二最多4位玩家！');return;}
   b2Busy=true;
   b2Sel=[];
-  const order=uList.map(([k])=>k);
-  const deck=b2Deck();
-  const hands={};
-  const N=order.length;
-  if(N===2){
-    order.forEach(pid=>{ hands[pid]=deck.splice(0,26); });
-  } else if(N===3){
-    order.forEach(pid=>{ hands[pid]=deck.splice(0,17); });
-    let c3Holder=order.find(pid=>hands[pid].some(c=>c.rank==='3'&&c.suit==='♣'));
-    if(!c3Holder){
-      const remIdx=deck.findIndex(c=>c.rank==='3'&&c.suit==='♣');
-      c3Holder=order[0];
-      if(remIdx>=0){
-        hands[c3Holder].push(deck.splice(remIdx,1)[0]);
+  const expectedRound = d.roundNum || 0;
+  try {
+    const txRes = await runTransaction(ref(db,`big_2_room/${currentRoomId}`), cur => {
+      if(!cur) return cur;
+      if(cur.gameState!=='waiting' && cur.gameState!=='ended') return;
+      if((cur.roundNum || 0) !== expectedRound) return;
+      if(cur.gameState==='waiting' && !isRoomCreator(cur)) return;
+      const activeUsers=Object.entries(cur.users||{}).filter(([,u])=>u&&u.online!==false);
+      if(activeUsers.length<2 || activeUsers.length>4) return;
+
+      const order=activeUsers.map(([k])=>k);
+      const deck=b2Deck();
+      const hands={};
+      const N=order.length;
+      if(N===2){
+        order.forEach(pid=>{ hands[pid]=deck.splice(0,26); });
+      } else if(N===3){
+        order.forEach(pid=>{ hands[pid]=deck.splice(0,17); });
+        let c3Holder=order.find(pid=>hands[pid].some(c=>c.rank==='3'&&c.suit==='♣'));
+        if(!c3Holder){
+          const remIdx=deck.findIndex(c=>c.rank==='3'&&c.suit==='♣');
+          c3Holder=order[0];
+          if(remIdx>=0){
+            hands[c3Holder].push(deck.splice(remIdx,1)[0]);
+          }
+        } else if(deck.length){
+          hands[c3Holder].push(deck.shift());
+        }
+      } else {
+        order.forEach(pid=>{ hands[pid]=deck.splice(0,13); });
       }
-    } else if(deck.length){
-      hands[c3Holder].push(deck.shift());
+      let si=0;
+      for(let i=0;i<order.length;i++){
+        if(hands[order[i]].some(c=>c.rank==='3'&&c.suit==='♣')){si=i;break;}
+      }
+
+      return {
+        ...cur,
+        gameState:'playing',
+        playerOrder:order,
+        hands,
+        turnIndex:si,
+        topCards:[],
+        topPlayerId:null,
+        passCount:0,
+        finishedPlayers:[],
+        b2Rankings:[],
+        winnerName:null,
+        winnerId:null,
+        roundNum:expectedRound+1
+      };
+    });
+    if(!txRes.committed){
+      closeWinOverlay();
     }
-  } else {
-    order.forEach(pid=>{ hands[pid]=deck.splice(0,13); });
+  } catch(err) {
+    console.error('b2Start error:', err);
+  } finally {
+    b2Busy=false;
   }
-  let si=0;
-  for(let i=0;i<order.length;i++){
-    if(hands[order[i]].some(c=>c.rank==='3'&&c.suit==='♣')){si=i;break;}
-  }
-  await update(ref(db,`big_2_room/${currentRoomId}`),{
-    gameState:'playing',playerOrder:order,hands,
-    turnIndex:si,topCards:[],topPlayerId:null,
-    passCount:0,finishedPlayers:[],b2Rankings:[],
-    roundNum:(d.roundNum||0)+1
-  });
-  b2Busy=false;
 };
 
 window.b2Play = async () => {
@@ -1343,9 +1467,15 @@ function renderB2(d) {
   const fin=d.finishedPlayers||[];
   const top=d.topCards||[];
 
+  if(d.gameState==='playing' || d.gameState==='waiting'){
+    closeWinOverlay();
+    lastWinKey='';
+  }
+
   const nameOf=pid=>d.users?.[pid]?.name||'?';
+  const amCreator=isRoomCreator(d);
   if(d.gameState==='waiting'){
-    document.getElementById('b2-hdr-left').textContent='等待玩家中...';
+    document.getElementById('b2-hdr-left').textContent=amCreator?'等待玩家中...':'等待房主開始！';
     document.getElementById('b2-hdr-right').textContent=`${Object.values(d.users||{}).filter(u=>u&&u.online!==false).length} 人`;
   } else if(d.gameState==='playing'){
     document.getElementById('b2-hdr-left').innerHTML=isMe
@@ -1416,7 +1546,8 @@ function renderB2(d) {
   const bPlay=document.getElementById('b2-btn-play');
   const bPass=document.getElementById('b2-btn-pass');
   if(d.gameState==='waiting'){
-    bStart.classList.remove('hidden'); bPlay.classList.add('hidden'); bPass.classList.add('hidden');
+    bStart.classList.toggle('hidden', !amCreator);
+    bPlay.classList.add('hidden'); bPass.classList.add('hidden');
     bStart.textContent='開始遊戲';
   } else if(d.gameState==='playing'){
     bStart.classList.add('hidden'); bPlay.classList.remove('hidden'); bPass.classList.remove('hidden');
@@ -1454,7 +1585,7 @@ function buildMjDeck() {
   SOU_GLYPH.forEach((g,i)=>{ for(let j=0;j<4;j++) tiles.push({uid:uid++,id:`s${i+1}`,suit:'sou',num:i+1,disp:g}); });
   JIHAI_GLYPH.forEach((g,i)=>{ for(let j=0;j<4;j++) tiles.push({uid:uid++,id:`z${i+1}`,suit:'jihai',num:i+1,disp:g}); });
   FLOWER_GLYPH.forEach((g,i)=>{ tiles.push({uid:uid++,id:`f${i+1}`,suit:'flower',num:i+1,disp:g,name:FLOWER_NAME[i]}); });
-  return tiles.sort(()=>Math.random()-.5);
+  return fisherYatesShuffle(fisherYatesShuffle(tiles));
 }
 
 function mjTileSort(a,b) {
@@ -1530,16 +1661,25 @@ const MJ_TILE_MAP={};
   FLOWER_GLYPH.forEach((g,i)=>MJ_TILE_MAP[`f${i+1}`]={id:`f${i+1}`,suit:'flower',num:i+1,disp:g,name:FLOWER_NAME[i]});
 })();
 
+function mjIsLiguLigu(hand, meldsCount){
+  if((meldsCount|0)!==0 || !hand || hand.length!==17) return false;
+  const cnt={};
+  hand.forEach(t=>{ if(t&&t.id) cnt[t.id]=(cnt[t.id]||0)+1; });
+  let pairHalves=0, hasTriplet=false;
+  Object.values(cnt).forEach(v=>{
+    pairHalves += Math.floor(v/2);
+    if(v>=3) hasTriplet=true;
+  });
+  return pairHalves===8 && hasTriplet;
+}
+
 function mjIsWinWithMelds(hand, meldsCount){
   const needSets = 5 - (meldsCount|0);
   if(needSets < 0) return false;
   if(hand.length !== needSets*3 + 2) return false;
+  if(mjIsLiguLigu(hand, meldsCount)) return true;
   const cnt={};
   hand.forEach(t=>cnt[t.id]=(cnt[t.id]||0)+1);
-  if(meldsCount===0 && hand.length===14){
-    const allPair = Object.values(cnt).length===7 && Object.values(cnt).every(v=>v===2);
-    if(allPair) return true;
-  }
   for(const id of Object.keys(cnt)){
     if(cnt[id]<2) continue;
     const rem={...cnt}; rem[id]-=2;
@@ -1723,7 +1863,7 @@ const MJ_WIND_IDS=['z1','z2','z3','z4'];
  * mjCalcFan(ctx)
  * ctx = { hand, winTile, isTsumo, melds, flowers, circleWind, seatWind,
  *         isDealer, dealerStreak, deckLeft, afterGang, isRobKong,
- *         robFlower, playerCount }
+ *         robFlower, playerCount, discardsCount, myDiscardsCount }
  * 僅計算「牌型/情境」台數，莊家與連莊台由結算端加計（2N+1）。
  */
 function mjCalcFan(ctx, ...legacy){
@@ -1743,11 +1883,19 @@ function mjCalcFan(ctx, ...legacy){
   const isLastTile = deckLeft>=0 && deckLeft<=(typeof MJ_DEAD_WALL==='number'?MJ_DEAD_WALL:0);
   const afterGang=!!ctx.afterGang;
   const isRobKong=!!ctx.isRobKong;
+  const isDealer=!!ctx.isDealer;
+  const discardsCount=(typeof ctx.discardsCount==='number')?ctx.discardsCount:-1;
+  const myDiscardsCount=(typeof ctx.myDiscardsCount==='number')?ctx.myDiscardsCount:-1;
+  const playerCount=ctx.playerCount||4;
 
   const concealedTiles=[...hand, winTile].filter(Boolean);
   const meldSets=melds.map(mjMeldToSet);
   const needSets=Math.max(0, 5-melds.length);
+  const tenpaiIds=mjTenpaiTiles(hand, melds.length);
   let decs=mjAllDecompositions(concealedTiles, needSets);
+  if(mjIsLiguLigu(concealedTiles, melds.length)){
+    decs.push({pair:null, sets:[], ligu:true, tiles:concealedTiles.map(t=>t.id)});
+  }
   if(!decs.length) decs=[{pair:null, sets:[], invalid:true}];
 
   let best=null;
@@ -1755,7 +1903,8 @@ function mjCalcFan(ctx, ...legacy){
     const r=mjScoreDecomposition({
       dec, meldSets, hand, winTile, isTsumo, melds, flowers,
       circleWind, seatWind, isLastTile, afterGang, isRobKong,
-      robFlower:!!ctx.robFlower, allDecs:decs
+      isDealer, discardsCount, myDiscardsCount, playerCount,
+      tenpaiIds, robFlower:!!ctx.robFlower, allDecs:decs
     });
     if(!best || r.fan>best.fan) best=r;
   });
@@ -1764,7 +1913,9 @@ function mjCalcFan(ctx, ...legacy){
 
 function mjScoreDecomposition(o){
   const {dec, meldSets, hand, winTile, isTsumo, melds, flowers,
-         circleWind, seatWind, isLastTile, afterGang, isRobKong, allDecs}=o;
+         circleWind, seatWind, isLastTile, afterGang, isRobKong,
+         isDealer, discardsCount, myDiscardsCount, playerCount,
+         tenpaiIds, allDecs}=o;
   const detail=[]; let fan=0;
   const add=(txt,v)=>{ if(v>0){ fan+=v; detail.push(`${txt} +${v}台`);} };
 
@@ -1772,8 +1923,12 @@ function mjScoreDecomposition(o){
 
   const sets=[...meldSets, ...dec.sets];
   const allIds=[];
-  sets.forEach(s=>s.tiles.forEach(id=>allIds.push(id)));
-  if(dec.pair){ allIds.push(dec.pair, dec.pair); }
+  if(dec.ligu && dec.tiles){
+    dec.tiles.forEach(id=>allIds.push(id));
+  } else {
+    sets.forEach(s=>s.tiles.forEach(id=>allIds.push(id)));
+    if(dec.pair){ allIds.push(dec.pair, dec.pair); }
+  }
   const tilesInfo=allIds.map(id=>MJ_TILE_MAP[id]).filter(Boolean);
 
   /* --- 花牌 --- */
@@ -1790,36 +1945,44 @@ function mjScoreDecomposition(o){
     if(fullPlum)   add('花槓(梅蘭竹菊)',1);
   }
 
+  /* --- 天胡 / 地胡 / 人胡 --- */
+  const isTianhu = isDealer && isTsumo && discardsCount===0 && melds.length===0 && !afterGang;
+  const isDihu   = !isDealer && isTsumo && discardsCount>=0 && discardsCount<=(playerCount-1) && melds.length===0 && !afterGang && myDiscardsCount===0;
+  const isRenhu  = !isDealer && !isTsumo && discardsCount===1 && melds.length===0 && !isRobKong;
+  if(isTianhu) add('天胡',16);
+  else if(isDihu) add('地胡',16);
+  else if(isRenhu) add('人胡',16);
+
+  /* --- 特殊牌型：嚦咕嚦咕 --- */
+  if(dec.ligu) add('嚦咕嚦咕',8);
+
   /* --- 胡牌狀態 --- */
   const isMenqing = melds.every(m=>m.type==='angang');
   const allFromOthers = melds.length===5 && melds.every(m=>m.type!=='angang');
   const isChuanQiuRen = allFromOthers && !isTsumo;
 
-  // 聽牌型態（跨所有拆法判斷是否獨聽）
   const winId=winTile?.id;
-  let anyOpenWait=false, thisWaitOpen=false;
-  (allDecs||[]).forEach(d2=>{
-    if(d2.invalid) return;
-    const ts=mjWaitTypesFor(d2, winId);
-    if(ts.includes('open')) anyOpenWait=true;
-  });
-  const myWaits=dec.invalid?[]:mjWaitTypesFor(dec, winId);
-  thisWaitOpen=myWaits.includes('open');
-  const isDuTing = !anyOpenWait && myWaits.length>0;
+  const myWaits=(dec.invalid||dec.ligu)?[]:mjWaitTypesFor(dec, winId);
+  const thisWaitOpen=myWaits.includes('open');
+  const isSingleWaitTile = Array.isArray(tenpaiIds) && tenpaiIds.length===1;
+  const isDuTing = !dec.ligu && !isChuanQiuRen && isSingleWaitTile && !myWaits.includes('trip');
 
-  if(afterGang && isTsumo){
-    add('槓上自摸(含自摸)',2);
-  } else if(isTsumo){
-    if(isMenqing) add('門清自摸(含門清/自摸/不求人)',3);
-    else add('自摸',1);
-    if(isLastTile) add('海底撈月',1);
-  } else {
-    if(isMenqing) add('門清',1);
-    if(isChuanQiuRen) add('全求人',1);
-    if(isLastTile) add('河底撈魚',1);
-    if(isRobKong) add('搶槓',1);
+  if(!isTianhu && !isDihu){
+    if(afterGang && isTsumo){
+      if(isMenqing) add('門清',1);
+      add('槓上自摸(含自摸)',2);
+      if(isLastTile) add('海底撈月',1);
+    } else if(isTsumo){
+      if(isMenqing) add('門清自摸(含門清/自摸/不求人)',3);
+      else add('自摸',1);
+      if(isLastTile) add('海底撈月',1);
+    } else {
+      if(isMenqing && !isRenhu) add('門清',1);
+      if(isChuanQiuRen) add('全求人',2);
+      if(isLastTile) add('河底撈魚',1);
+      if(isRobKong) add('搶槓',1);
+    }
   }
-  if(isTsumo && isMenqing===false){ /* 明牌自摸已計 */ }
   if(isDuTing) add('獨聽',1);
 
   /* --- 牌型 --- */
@@ -1831,19 +1994,11 @@ function mjScoreDecomposition(o){
   const isHunyise = honors.length>0 && suits.size===1;
   const tripSets = sets.filter(s=>s.type==='trip');
   const runSets  = sets.filter(s=>s.type==='run');
-  const isPengpeng = runSets.length===0 && tripSets.length>=5;
+  const isPengpeng = !dec.ligu && runSets.length===0 && tripSets.length>=5;
 
   if(isZiyise) add('字一色',8);
   else if(isQingyise) add('清一色',8);
   else if(isHunyise) add('混一色',4);
-
-  if(isPengpeng) add('碰碰胡',4);
-
-  // 平胡：無字、無花、無刻(槓)、非獨聽、非自摸、聽雙頭
-  const isPinghu = !isTsumo && !isDuTing && thisWaitOpen
-    && tripSets.length===0 && honors.length===0 && flo.length===0
-    && dec.pair && MJ_TILE_MAP[dec.pair]?.suit!=='jihai';
-  if(isPinghu) add('平胡',2);
 
   /* --- 三元 / 四喜 --- */
   const tripIds=tripSets.map(s=>s.tiles[0]);
@@ -1851,6 +2006,15 @@ function mjScoreDecomposition(o){
   const dragonPair = dec.pair && MJ_DRAGON_IDS.includes(dec.pair);
   const windTrips=tripIds.filter(id=>MJ_WIND_IDS.includes(id));
   const windPair = dec.pair && MJ_WIND_IDS.includes(dec.pair);
+
+  if(isPengpeng && windTrips.length<4) add('碰碰胡',4);
+
+  // 平胡：無字、無花、無刻(槓)、非獨聽、非自摸、非單吊/中洞/邊張
+  const isPinghu = !dec.ligu && !isTsumo && !isDuTing
+    && (thisWaitOpen || (Array.isArray(tenpaiIds) && tenpaiIds.length>=2))
+    && tripSets.length===0 && honors.length===0 && flo.length===0
+    && dec.pair && MJ_TILE_MAP[dec.pair]?.suit!=='jihai';
+  if(isPinghu) add('平胡',2);
 
   let countDragonSingles=true;
   if(dragonTrips.length>=3){ add('大三元',8); countDragonSingles=false; }
@@ -1870,17 +2034,40 @@ function mjScoreDecomposition(o){
   }
 
   /* --- 暗刻 --- */
-  let concealedTrips=0;
-  dec.sets.forEach(s=>{
-    if(s.type!=='trip') return;
-    // 放槍補成的刻子不算暗刻
-    if(!isTsumo && winId && s.tiles[0]===winId) return;
-    concealedTrips++;
-  });
-  concealedTrips += melds.filter(m=>m.type==='angang').length;
-  if(concealedTrips>=5) add('五暗刻',8);
-  else if(concealedTrips===4) add('四暗刻',5);
-  else if(concealedTrips===3) add('三暗刻',2);
+  if(!dec.ligu){
+    let concealedTrips=0;
+    const winCanComeFromNonTrip = !isTsumo && winId && (
+      dec.pair===winId || dec.sets.some(s=>s.type==='run' && s.tiles.includes(winId))
+    );
+    let skippedOneRonTrip=false;
+    dec.sets.forEach(s=>{
+      if(s.type!=='trip') return;
+      if(!isTsumo && winId && s.tiles[0]===winId && !winCanComeFromNonTrip && !skippedOneRonTrip){
+        skippedOneRonTrip=true;
+        return;
+      }
+      concealedTrips++;
+    });
+    concealedTrips += melds.filter(m=>m.type==='angang').length;
+    if(concealedTrips>=5) add('五暗刻',8);
+    else if(concealedTrips===4) add('四暗刻',5);
+    else if(concealedTrips===3) add('三暗刻',2);
+  }
+
+  /* --- 一般高 / 雙般高 (門清暗順成對) --- */
+  if(!dec.ligu){
+    const concealedRuns={};
+    dec.sets.forEach(s=>{
+      if(s.type==='run'){
+        const k=s.tiles.join(',');
+        concealedRuns[k]=(concealedRuns[k]||0)+1;
+      }
+    });
+    let pureDoubleRuns=0;
+    Object.values(concealedRuns).forEach(cnt=>{ pureDoubleRuns += Math.floor(cnt/2); });
+    if(pureDoubleRuns>=2) add('雙般高',2);
+    else if(pureDoubleRuns===1) add('一般高',1);
+  }
 
   /* --- 槓 --- */
   melds.forEach(m=>{
@@ -1895,40 +2082,103 @@ function mjFanPay(fan){ return 100*fan; }
 window.mjStart = async () => {
   if(mjBusy) return;
   const d=roomCache;
+  if(!d || (d.gameState!=='waiting' && d.gameState!=='ended')) return;
+  if(d.gameState==='waiting' && !isRoomCreator(d)){
+    alert('等待房主開始！');
+    return;
+  }
   const uList=Object.entries(d.users||{}).filter(([,u])=>u&&u.online!==false);
   if(uList.length<2){alert('至少2位玩家！');return;}
   if(uList.length>4){alert('麻將最多4位玩家！');return;}
   mjBusy=true;
-  const order=uList.map(([k])=>k);
-  const bIdx=(d.nextBankerIdx||0)%order.length;
-  const deck=buildMjDeck();
-  const hands={}; const flowers={};
-  order.forEach((pid,i)=>{
-    const need = (i===bIdx)?17:16;
-    hands[pid]=deck.splice(0,need);
-    flowers[pid]=[];
-    drawWithFlowerReplace(hands[pid], flowers[pid], deck);
-  });
-  const money={};
-  order.forEach(pid=>{ money[pid]= d.money?.[pid] ?? 3000; });
-  const circleWind = d.circleWind||0;
+  mjSel=-1;
+  const expectedRound = d.roundNum || 0;
+  try {
+    const txRes = await runTransaction(ref(db,`majong_room/${currentRoomId}`), cur => {
+      if(!cur) return cur;
+      if(cur.gameState!=='waiting' && cur.gameState!=='ended') return;
+      if((cur.roundNum || 0) !== expectedRound) return;
+      if(cur.gameState==='waiting' && !isRoomCreator(cur)) return;
+      const activeUsers=Object.entries(cur.users||{}).filter(([,u])=>u&&u.online!==false);
+      if(activeUsers.length<2 || activeUsers.length>4) return;
 
-  await update(ref(db,`majong_room/${currentRoomId}`),{
-    gameState:'playing',playerOrder:order,hands,deck,flowers,
-    bankerIdx:bIdx,turnIndex:bIdx,
-    dealerStreak: (bIdx===d.bankerIdx) ? (d.dealerStreak||0) : 0,
-    moneyDelta:null, fanList:null, winTingTxt:null, loserId:null,
-    drawPhase:false,           
-    lastDrawn:{},              
-    gangDraw:{},               
-    discards:[],melds:{},money,
-    roundNum:(d.roundNum||0)+1,
-    circleWind, actionPending:null,
-    nextBankerIdx:bIdx, bankerChanged:false,
-    status:'playing', turnUpdatedAt:Date.now()
-  });
-  mjBusy=false;
+      const order=activeUsers.map(([k])=>k);
+      const bIdx=(cur.nextBankerIdx||0)%order.length;
+      const deck=buildMjDeck();
+      const hands={}; const flowers={};
+      order.forEach((pid,i)=>{
+        const need = (i===bIdx)?17:16;
+        hands[pid]=deck.splice(0,need);
+        flowers[pid]=[];
+        drawWithFlowerReplace(hands[pid], flowers[pid], deck);
+      });
+      const money={};
+      order.forEach(pid=>{ money[pid]= cur.money?.[pid] ?? 3000; });
+      const circleWind = cur.circleWind||0;
+      const bankerPid = order[bIdx];
+      const bankerActs = mjBuildSelfAct(hands[bankerPid]||[], [], true);
+      const initPending = Object.keys(bankerActs).length
+        ? {type:'selfAct', player:bankerPid, acts:bankerActs, createdAt:Date.now()}
+        : null;
+
+      return {
+        ...cur,
+        gameState:'playing',
+        playerOrder:order,
+        hands,
+        deck,
+        flowers,
+        bankerIdx:bIdx,
+        turnIndex:bIdx,
+        dealerStreak: (bIdx===cur.bankerIdx) ? (cur.dealerStreak||0) : 0,
+        moneyDelta:null,
+        fanList:null,
+        winTingTxt:null,
+        loserId:null,
+        loserName:null,
+        winnerName:null,
+        winnerId:null,
+        winTile:null,
+        winFan:null,
+        winPay:null,
+        endType:null,
+        endDetail:null,
+        fanDetail:null,
+        mjRanking:null,
+        drawPhase:false,
+        lastDrawn:{},
+        gangDraw:{},
+        discards:[],
+        melds:{},
+        money,
+        roundNum:expectedRound+1,
+        circleWind,
+        actionPending:initPending,
+        nextBankerIdx:bIdx,
+        bankerChanged:false,
+        status:'playing',
+        turnUpdatedAt:Date.now()
+      };
+    });
+    if(!txRes.committed){
+      closeWinOverlay();
+    }
+  } catch(err) {
+    console.error('mjStart error:', err);
+  } finally {
+    mjBusy=false;
+  }
 };
+
+function mjBuildSelfAct(hand, melds, allowZimo=true){
+  const acts={};
+  if(allowZimo && mjIsWinWithMelds(hand, (melds||[]).length)) acts.zimo=true;
+  const anGangs=mjCanAnGang(hand);
+  const addGangs=mjCanAddGang(hand, melds||[]);
+  if(anGangs.length) acts.angang=anGangs;
+  if(addGangs.length) acts.addgang=addGangs;
+  return acts;
+}
 
 window.mjDraw = async () => {
   if(mjBusy) return;
@@ -2030,7 +2280,7 @@ window.mjDiscard = async () => {
 };
 
 window.mjChi = async () => {
-  if(mjBusy) return;
+  if(mjBusy || chiPickerResolve) return;
   const d=roomCache; const ap=d?.actionPending;
   if(!ap?.tile) return;
   const myOpt=(ap.options||[]).find(o=>o.pid===currentKey&&o.types.includes('chi'));
@@ -2056,9 +2306,21 @@ window.mjChi = async () => {
 };
 
 let chiPickerResolve=null;
+function renderChiHandDock(){
+  const dock=document.getElementById('chi-hand-tiles');
+  if(!dock) return;
+  dock.innerHTML='';
+  const raw=roomCache?.hands?.[currentKey]||[];
+  const sorted=mjSortHand(raw);
+  sorted.forEach(t=>{
+    dock.appendChild(makeMjTile(t));
+  });
+}
 function showChiPicker(opts, tile){
   return new Promise(resolve=>{
     chiPickerResolve=resolve;
+    const titleEl=document.getElementById('chi-modal-title');
+    if(titleEl) titleEl.textContent=tile?.disp?`選擇吃牌組合（吃 ${tile.disp}）`:'選擇吃牌組合';
     const box=document.getElementById('chi-opts');
     box.innerHTML='';
     opts.forEach((o)=>{
@@ -2068,13 +2330,14 @@ function showChiPicker(opts, tile){
       const trio=[...o.combo,tile].sort(mjTileSort);
       trio.forEach(t=>{
         const el=document.createElement('div');
-        el.className=`mjt mjt-chi ${t.suit||''}`;
+        el.className=`mjt mjt-chi ${t.suit||''}${t===tile?' chi-target':''}`;
         el.textContent=t.disp||'?';
         b.appendChild(el);
       });
       b.onclick=()=>closeChiModal(false,o);
       box.appendChild(b);
     });
+    renderChiHandDock();
     document.getElementById('chi-modal').classList.add('show');
   });
 }
@@ -2089,16 +2352,24 @@ window.closeChiModal = (isPass, picked)=>{
 window.mjAnGang = async () => {
   if(mjBusy) return;
   const d=roomCache; const ap=d?.actionPending;
-  if(ap?.type!=='selfAct'||ap.player!==currentKey||!ap.acts?.angang?.length) return;
-  let targetId=ap.acts.angang[0];
-  if(ap.acts.angang.length>1){
-    const labels=ap.acts.angang.map((id,i)=>`${i+1}. ${MJ_TILE_MAP[id]?.disp||id}`).join('\n');
+  const order=d?.playerOrder||[];
+  const isMyTurn = d?.gameState==='playing' && order[d.turnIndex]===currentKey && !d.drawPhase;
+  if(!isMyTurn) return;
+  if(ap && !(ap.type==='selfAct' && ap.player===currentKey)) return;
+  const myHand=[...(d.hands?.[currentKey]||[])];
+  const candidates=(ap?.type==='selfAct' && ap.acts?.angang?.length) ? ap.acts.angang : mjCanAnGang(myHand);
+  if(!candidates.length) return;
+  const selTile = (mjSel>=0 && window.__mjPlayList) ? window.__mjPlayList[mjSel] : null;
+  let targetId = (selTile && candidates.includes(selTile.id)) ? selTile.id : candidates[0];
+  if(!(selTile && candidates.includes(selTile.id)) && candidates.length>1){
+    const labels=candidates.map((id,i)=>`${i+1}. ${MJ_TILE_MAP[id]?.disp||id}`).join('\n');
     const pick=prompt('選擇暗槓:\n'+labels,'1');
+    if(pick===null) return;
     const k=parseInt(pick||'1',10)-1;
-    if(k>=0&&k<ap.acts.angang.length) targetId=ap.acts.angang[k];
+    if(k>=0&&k<candidates.length) targetId=candidates[k];
   }
   mjBusy=true;
-  const myHand=[...(d.hands?.[currentKey]||[])];
+  mjSel=-1;
   const tileObj=myHand.find(t=>t.id===targetId);
   let removed=0;
   const newHand=myHand.filter(t=>{ if(t.id===targetId&&removed<4){removed++;return false;} return true; });
@@ -2118,7 +2389,8 @@ window.mjAnGang = async () => {
   upd[`lastDrawn/${currentKey}`]= newHand[newHand.length-1]?.uid ?? null;
   upd[`gangDraw/${currentKey}`]=true;
   upd['actionPending']=null; upd['drawPhase']=false; upd['turnUpdatedAt']=Date.now();
-  if(mjIsWinWithMelds(newHand, (melds[currentKey]||[]).length)) upd['actionPending']={type:'selfAct',player:currentKey,acts:{zimo:true},createdAt:Date.now()};
+  const nextActs=mjBuildSelfAct(newHand, melds[currentKey], true);
+  if(Object.keys(nextActs).length) upd['actionPending']={type:'selfAct',player:currentKey,acts:nextActs,createdAt:Date.now()};
   else if(mjShouldRyukyoku(deck)) Object.assign(upd, mjRyukyokuPayload());
   await update(ref(db,`majong_room/${currentRoomId}`),upd);
   mjBusy=false;
@@ -2127,15 +2399,25 @@ window.mjAnGang = async () => {
 window.mjAddGang = async () => {
   if(mjBusy) return;
   const d=roomCache; const ap=d?.actionPending;
-  if(ap?.type!=='selfAct'||ap.player!==currentKey||!ap.acts?.addgang?.length) return;
-  let targetId=ap.acts.addgang[0];
-  if(ap.acts.addgang.length>1){
-    const labels=ap.acts.addgang.map((id,i)=>`${i+1}. ${MJ_TILE_MAP[id]?.disp||id}`).join('\n');
+  const order=d?.playerOrder||[];
+  const isMyTurn = d?.gameState==='playing' && order[d.turnIndex]===currentKey && !d.drawPhase;
+  if(!isMyTurn) return;
+  if(ap && !(ap.type==='selfAct' && ap.player===currentKey)) return;
+  const myHand=[...(d.hands?.[currentKey]||[])];
+  const myMelds=d.melds?.[currentKey]||[];
+  const candidates=(ap?.type==='selfAct' && ap.acts?.addgang?.length) ? ap.acts.addgang : mjCanAddGang(myHand, myMelds);
+  if(!candidates.length) return;
+  const selTile = (mjSel>=0 && window.__mjPlayList) ? window.__mjPlayList[mjSel] : null;
+  let targetId = (selTile && candidates.includes(selTile.id)) ? selTile.id : candidates[0];
+  if(!(selTile && candidates.includes(selTile.id)) && candidates.length>1){
+    const labels=candidates.map((id,i)=>`${i+1}. ${MJ_TILE_MAP[id]?.disp||id}`).join('\n');
     const pick=prompt('選擇加槓:\n'+labels,'1');
+    if(pick===null) return;
     const k=parseInt(pick||'1',10)-1;
-    if(k>=0&&k<ap.acts.addgang.length) targetId=ap.acts.addgang[k];
+    if(k>=0&&k<candidates.length) targetId=candidates[k];
   }
   mjBusy=true;
+  mjSel=-1;
   // 搶槓判定：其他玩家可胡此張則先讓他們表態
   const robTile=MJ_TILE_MAP[targetId];
   const robbers=(d.playerOrder||[]).filter(pid=>
@@ -2154,12 +2436,11 @@ window.mjAddGang = async () => {
     });
     mjBusy=false; return;
   }
-  const myHand=[...(d.hands?.[currentKey]||[])];
   const tileObj=myHand.find(t=>t.id===targetId);
   let removed=0;
   const newHand=myHand.filter(t=>{ if(t.id===targetId&&removed<1){removed++;return false;} return true; });
   const melds={...(d.melds||{})};
-  const arr=melds[currentKey]||[];
+  const arr=[...(melds[currentKey]||[])];
   const mi=arr.findIndex(m=>m.type==='peng'&&m.tiles[0].id===targetId);
   if(mi>=0){
     arr[mi]={type:'addgang',tiles:[tileObj,tileObj,tileObj,tileObj]};
@@ -2178,7 +2459,8 @@ window.mjAddGang = async () => {
   upd[`lastDrawn/${currentKey}`]= newHand[newHand.length-1]?.uid ?? null;
   upd[`gangDraw/${currentKey}`]=true;
   upd['actionPending']=null; upd['drawPhase']=false; upd['turnUpdatedAt']=Date.now();
-  if(mjIsWinWithMelds(newHand, (melds[currentKey]||[]).length)) upd['actionPending']={type:'selfAct',player:currentKey,acts:{zimo:true},createdAt:Date.now()};
+  const nextActs=mjBuildSelfAct(newHand, melds[currentKey], true);
+  if(Object.keys(nextActs).length) upd['actionPending']={type:'selfAct',player:currentKey,acts:nextActs,createdAt:Date.now()};
   else if(mjShouldRyukyoku(deck)) Object.assign(upd, mjRyukyokuPayload());
   await update(ref(db,`majong_room/${currentRoomId}`),upd);
   mjBusy=false;
@@ -2233,15 +2515,20 @@ function mjBuildHuSettlement(d, winnerPid, ap){
   const streak=d.dealerStreak||0;
   const myFlowers=(d.flowers||{})[winnerPid]||[];
   const myIdx=order.indexOf(winnerPid);
+  const seatWind=(myIdx-bIdx+order.length)%order.length;
+  const allDiscards=d.discards||[];
+  const myDiscardsCount=allDiscards.filter(t=>t.by===winnerPid).length;
   const fanRes=mjCalcFan({
     hand:myHand, winTile:tile, isTsumo:false,
     melds:d.melds?.[winnerPid]||[], flowers:myFlowers,
-    circleWind:d.circleWind||0, seatWind:myIdx,
+    circleWind:d.circleWind||0, seatWind,
     isDealer, dealerStreak:streak,
     deckLeft:(d.deck||[]).length,
     afterGang:false,
     isRobKong:!!ap.robKong,
-    playerCount:order.length
+    playerCount:order.length,
+    discardsCount:allDiscards.length,
+    myDiscardsCount
   });
   let finalFan=fanRes.fan;
   const fanList=[...fanRes.detail];
@@ -2311,9 +2598,13 @@ function mjBuildChiSettlement(d, chiPid, chosen, ap){
   myMeldList.push({type:'chi',tiles:trio,fromTile:tile.id});
   melds[chiPid]=myMeldList;
   const chiIdx=(d.playerOrder||[]).indexOf(chiPid);
+  const chiActs=mjBuildSelfAct(newHand, myMeldList, false);
+  const chiPending=Object.keys(chiActs).length
+    ? {type:'selfAct', player:chiPid, acts:chiActs, createdAt:Date.now()}
+    : null;
   return {
     [`hands/${chiPid}`]:newHand,
-    melds, turnIndex:chiIdx, drawPhase:false, actionPending:null, turnUpdatedAt:Date.now(),
+    melds, turnIndex:chiIdx, drawPhase:false, actionPending:chiPending, turnUpdatedAt:Date.now(),
     discards:(d.discards||[]).slice(0,-1), activeDiscard:false
   };
 }
@@ -2328,10 +2619,14 @@ function mjBuildPengSettlement(d, pengPid, ap){
   myMeldList.push({type:'peng',tiles:[cleanTile,cleanTile,cleanTile]});
   melds[pengPid]=myMeldList;
   const myIdx=(d.playerOrder||[]).indexOf(pengPid);
+  const pengActs=mjBuildSelfAct(newHand, myMeldList, false);
+  const pengPending=Object.keys(pengActs).length
+    ? {type:'selfAct', player:pengPid, acts:pengActs, createdAt:Date.now()}
+    : null;
   return {
     [`hands/${pengPid}`]:newHand,
     [`lastDrawn/${pengPid}`]:null,
-    melds, turnIndex:myIdx, drawPhase:false, actionPending:null,
+    melds, turnIndex:myIdx, drawPhase:false, actionPending:pengPending,
     turnUpdatedAt:Date.now(),
     discards:(d.discards||[]).slice(0,-1), activeDiscard:false
   };
@@ -2360,7 +2655,8 @@ function mjBuildGangSettlement(d, gangPid, ap){
   };
   upd[`lastDrawn/${gangPid}`]= newHand[newHand.length-1]?.uid ?? null;
   upd[`gangDraw/${gangPid}`]=true;
-  if(mjIsWinWithMelds(newHand, (melds[gangPid]||[]).length)) upd.actionPending={type:'zimoReady',player:gangPid,createdAt:Date.now()};
+  const nextActs=mjBuildSelfAct(newHand, melds[gangPid]||[], true);
+  if(Object.keys(nextActs).length) upd.actionPending={type:'selfAct',player:gangPid,acts:nextActs,createdAt:Date.now()};
   else if(mjShouldRyukyoku(deck)) Object.assign(upd, mjRyukyokuPayload());
   else upd.actionPending=null;
   return upd;
@@ -2391,7 +2687,8 @@ function mjBuildAddGangSettlement(d, pid, targetId){
   upd[`lastDrawn/${pid}`]= newHand[newHand.length-1]?.uid ?? null;
   upd[`gangDraw/${pid}`]=true;
   upd['activeDiscard']=false;
-  if(mjIsWinWithMelds(newHand, (melds[pid]||[]).length)) upd['actionPending']={type:'zimoReady',player:pid,createdAt:Date.now()};
+  const nextActs=mjBuildSelfAct(newHand, melds[pid]||[], true);
+  if(Object.keys(nextActs).length) upd['actionPending']={type:'selfAct',player:pid,acts:nextActs,createdAt:Date.now()};
   else if(mjShouldRyukyoku(deck)) Object.assign(upd, mjRyukyokuPayload());
   else upd['actionPending']=null;
   return upd;
@@ -2518,17 +2815,23 @@ window.mjZimo = async () => {
   const baseHand=myHand.slice(0,-1);
   const myFlowers=(d.flowers||{})[currentKey]||[];
   const myIdx=order.indexOf(currentKey);
+  const seatWind=(myIdx-bIdx+order.length)%order.length;
+  const allDiscards=d.discards||[];
+  const myDiscardsCount=allDiscards.filter(t=>t.by===currentKey).length;
   const fanRes=mjCalcFan({
     hand:baseHand, winTile, isTsumo:true,
     melds:d.melds?.[currentKey]||[], flowers:myFlowers,
-    circleWind:d.circleWind||0, seatWind:myIdx,
+    circleWind:d.circleWind||0, seatWind,
     isDealer, dealerStreak:streak,
     deckLeft:(d.deck||[]).length,
     afterGang:!!(d.gangDraw||{})[currentKey],
     isRobKong:false,
-    playerCount:order.length
+    playerCount:order.length,
+    discardsCount:allDiscards.length,
+    myDiscardsCount
   });
   const baseFan=fanRes.fan;
+  const displayWinFan=isDealer ? (baseFan + 1 + streak*2) : baseFan;
   const fanList=[...fanRes.detail];
   if(isDealer||order.some(pid=>pid!==currentKey&&order[bIdx]===pid)){
     fanList.push(streak>0?`莊家連${streak}拉${streak} +${1+streak*2}台（對莊家/由莊家計）`:`莊家 +${1+streak*2}台（對莊家/由莊家計）`);
@@ -2557,7 +2860,7 @@ window.mjZimo = async () => {
     await update(ref(db,`majong_room/${currentRoomId}`),{
       gameState:'ended',endType:'bankrupt',
       winnerName:d.users?.[currentKey]?.name||myName,
-      winnerId:currentKey,winTile,winFan:baseFan,winPay:totalGet,
+      winnerId:currentKey,winTile,winFan:displayWinFan,winPay:totalGet,
       money,nextBankerIdx:nextB,bankerChanged,dealerStreak:nextStreak,
       moneyDelta,fanList,winTingTxt,loserId:null,fanDetail,
       endDetail:ranking,mjRanking:ranking,actionPending:null
@@ -2567,7 +2870,7 @@ window.mjZimo = async () => {
     await update(ref(db,`majong_room/${currentRoomId}`),{
       gameState:'ended',endType:'zimo',
       winnerName:d.users?.[currentKey]?.name||myName,
-      winnerId:currentKey,winTile,winFan:baseFan,winPay:totalGet,
+      winnerId:currentKey,winTile,winFan:displayWinFan,winPay:totalGet,
       money,nextBankerIdx:nextB,bankerChanged,dealerStreak:nextStreak,
       moneyDelta,fanList,winTingTxt,loserId:null,
       endDetail:detail,fanDetail
@@ -2692,7 +2995,18 @@ function mjAutoRecoverDeadlock(d){
 /* ---- 渲染麻將 ---- */
 const winds=['東','南','西','北'];
 function renderMJ(d){
+  if(d.gameState==='playing' || d.gameState==='waiting'){
+    closeWinOverlay();
+    lastWinKey='';
+  }
   mjAutoRecoverDeadlock(d);
+  if(chiPickerResolve){
+    const apNow=d?.actionPending;
+    const stillCanChi=d?.gameState==='playing' && apNow?.tile &&
+      (apNow.options||[]).some(o=>o.pid===currentKey && o.types.includes('chi') && !(apNow.responded||{})[currentKey]);
+    if(!stillCanChi) closeChiModal(true);
+    else renderChiHandDock();
+  }
   
   // 滿版邏輯處理
   const mjWrapper = document.getElementById('mj-wrapper');
@@ -2741,16 +3055,40 @@ function renderMJ(d){
   document.getElementById('mj-dora').innerHTML=selfTingHtml;
 
   const st=document.getElementById('mj-status');
+  const amCreator=isRoomCreator(d);
   if(d.gameState==='waiting'){
-    st.textContent=`等待玩家 (${Object.values(d.users||{}).filter(u=>u&&u.online!==false).length}人)，需2~4位`;
+    const onlineCnt=Object.values(d.users||{}).filter(u=>u&&u.online!==false).length;
+    st.textContent=amCreator
+      ? `等待玩家 (${onlineCnt}人)，需2~4位`
+      : `等待房主開始！ (${onlineCnt}人)，需2~4位`;
   } else if(d.gameState==='playing'){
     const turnName=d.users?.[order[d.turnIndex]]?.name||'?';
     if(ap?.type==='zimoReady'&&ap.player===currentKey){
       st.innerHTML='<span style="color:#facc15;font-weight:bold;animation:pulse 1.5s infinite;">🎉 自摸！請選擇！</span>';
-    } else if(ap?.options?.find(o=>o.pid===currentKey && !(ap.responded||{})[currentKey])){
-      st.innerHTML='<span style="color:#facc15;animation:pulse 1.5s infinite;">⚡ 你可以行動！</span>';
-    } else if(ap?.chiIntent===currentKey){
-      st.innerHTML='<span style="color:#94a3b8;animation:pulse 1.5s infinite;">⏳ 等待其他玩家確認...</span>';
+    } else if(ap?.options){
+      const pendingOpts=(ap.options||[]).filter(o=>mjIsActivePlayer(d,o.pid) && !(ap.responded||{})[o.pid]);
+      const pendingNames=pendingOpts.map(o=>d.users?.[o.pid]?.name||'?').join('、');
+      if(pendingOpts.some(o=>o.pid===currentKey)){
+        const actPrompt=ap.robKong?'⚡ 有人加槓，你可以搶槓胡牌！':'⚡ 你可以行動！';
+        st.innerHTML=`<span style="color:#facc15;animation:pulse 1.5s infinite;">${actPrompt}</span>`;
+      } else if((ap.huIntents||{})[currentKey]){
+        st.innerHTML=`<span style="color:#facc15;animation:pulse 1.5s infinite;">⏳ 已選擇胡牌...</span>`;
+      } else if(ap.gangIntent===currentKey){
+        st.innerHTML=`<span style="color:#94a3b8;animation:pulse 1.5s infinite;">⏳ 已選擇槓牌...</span>`;
+      } else if(ap.pengIntent===currentKey){
+        st.innerHTML=`<span style="color:#94a3b8;animation:pulse 1.5s infinite;">⏳ 已選擇碰牌...</span>`;
+      } else if(ap.chiIntent===currentKey){
+        st.innerHTML=`<span style="color:#94a3b8;animation:pulse 1.5s infinite;">⏳ 已選擇吃牌...</span>`;
+      } else if(pendingOpts.length){
+        const waitPrompt=ap.robKong
+          ? `⏳ 等待其他玩家...`
+          : `⏳ 等待其他玩家...`;
+        st.innerHTML=`<span style="color:#94a3b8;animation:pulse 1.5s infinite;">${waitPrompt}</span>`;
+      } else {
+        st.innerHTML='<span style="color:#94a3b8;animation:pulse 1.5s infinite;">⏳ 正在結算搶牌結果...</span>';
+      }
+    } else if(ap?.type==='selfAct' && ap.player!==currentKey){
+      st.textContent=`等待 ${turnName} 確認動作...`;
     } else if(isMe){
       st.innerHTML=d.drawPhase
         ?'<span style="color:#4ade80;animation:pulse 1.5s infinite;">⭐ 請摸牌！</span>'
@@ -2892,21 +3230,32 @@ function renderMJ(d){
   const bStart=document.getElementById('mj-btn-start');
   const bDraw=document.getElementById('mj-btn-draw');
   const bDiscard=document.getElementById('mj-btn-discard');
+  const bAnGang=document.getElementById('mj-btn-angang');
+  const bAddGang=document.getElementById('mj-btn-addgang');
   if(d.gameState==='waiting'){
-    bStart.classList.remove('hidden');
+    bStart.classList.toggle('hidden', !amCreator);
     bDraw.classList.add('hidden');bDiscard.classList.add('hidden');
+    bAnGang.classList.add('hidden');bAddGang.classList.add('hidden');
     bStart.textContent='開始麻將';
   } else if(d.gameState==='playing'){
     bStart.classList.add('hidden');
     const canDraw    = isMe && d.drawPhase && !ap;
     const canDiscard = isMe && !d.drawPhase && !ap;
+    const myHandNow  = d.hands?.[currentKey]||[];
+    const canAnGang  = canDiscard && mjCanAnGang(myHandNow).length>0;
+    const canAddGang = canDiscard && mjCanAddGang(myHandNow, myMelds).length>0;
     bDraw.classList.toggle('hidden', !canDraw);
     bDiscard.classList.toggle('hidden', !canDiscard);
+    bAnGang.classList.toggle('hidden', !canAnGang);
+    bAddGang.classList.toggle('hidden', !canAddGang);
     bDraw.disabled = !canDraw;
     bDiscard.disabled = !canDiscard || mjSel<0;
+    bAnGang.disabled = !canAnGang;
+    bAddGang.disabled = !canAddGang;
   } else {
     bStart.classList.remove('hidden');
     bDraw.classList.add('hidden');bDiscard.classList.add('hidden');
+    bAnGang.classList.add('hidden');bAddGang.classList.add('hidden');
     bStart.textContent='繼續下一局';
   }
 
