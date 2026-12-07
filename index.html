@@ -890,6 +890,12 @@ let pendingDbPath = null;
 let pendingData   = null;
 let selGameType   = 'big2';
 let presenceTimer = null;
+let unsubConnected = null;
+let mjActionTimer  = null;
+let mjOfflineBotTimer = null;
+let mjOfflineBotKey   = '';
+let mjOfflineBotBusy  = false;
+let serverTimeOffset  = 0;
 
 let b2Sel  = [];            // 大老二選牌 index 陣列
 let b2Busy = false;
@@ -931,6 +937,9 @@ const ROOM_SEAT_PREFIX = 'lockedSeatKey';
 const ROOM_CREATOR_PREFIX = 'roomCreatorKey';
 const MJ_ACTION_TIMEOUT = 20000;
 const MJ_DEAD_WALL = 16;
+const MJ_OFFLINE_HEARTBEAT_TTL = 16000;
+const serverNow = () => Date.now() + serverTimeOffset;
+onValue(ref(db, '.info/serverTimeOffset'), s => { serverTimeOffset = s.val() || 0; });
 let pendingCreatorRoomId = null;
 
 function creatorStorageKey(dbKey, id){ return `${ROOM_CREATOR_PREFIX}:${dbKey}:${id}`; }
@@ -989,11 +998,15 @@ function findReusableSeatKey(data, name, dbKey, roomId){
   const users=data.users||{};
   const saved=localStorage.getItem(seatStorageKey(dbKey,roomId));
   if(saved && users[saved]?.name===name) return saved;
-  const order=data.playerOrder||[];
-  const ordered=order.find(pid=>users[pid]?.name===name);
-  if(ordered) return ordered;
-  const any=Object.entries(users).find(([,u])=>u?.name===name);
-  return any ? any[0] : null;
+  if(data.gameState==='playing'){
+    const order=data.playerOrder||[];
+    const ordered=order.find(pid=>users[pid]?.name===name);
+    if(ordered) return ordered;
+    const any=Object.entries(users).find(([,u])=>u?.name===name);
+    return any ? any[0] : null;
+  }
+  const offlineSame=Object.entries(users).find(([,u])=>u?.name===name && u.online===false);
+  return offlineSame ? offlineSame[0] : null;
 }
 
 /* ============================================================
@@ -1128,15 +1141,26 @@ window.closeNameModal = () => {
   pendingRoomId = pendingDbPath = pendingData = null;
 };
 
-window.submitName = () => {
+window.submitName = async () => {
   const n = document.getElementById('nameInput').value.trim();
-  if (!n) return;
-  // 重複名稱檢查
-  const reusableKey = findReusableSeatKey(pendingData, n, pendingDbPath, pendingRoomId);
-  for (const [key,u] of Object.entries(pendingData.users||{})) {
-    if (u && u.name === n && u.online !== false && key !== reusableKey) {
-      document.getElementById('modalTitle').textContent = '此暱稱已被使用，請換一個！';
-      return;
+  if (!n || !pendingRoomId || !pendingDbPath) return;
+  let latestData = pendingData || {};
+  try {
+    const freshSnap = await get(ref(db, `${pendingDbPath}/${pendingRoomId}`));
+    if (freshSnap.exists()) {
+      latestData = freshSnap.val();
+      pendingData = latestData;
+    }
+  } catch {}
+  // 重複名稱檢查（遊戲中允許以原暱稱重連，避免只要同名且 online !== false 就擋下）
+  const isPlaying = latestData.gameState === 'playing';
+  const reusableKey = findReusableSeatKey(latestData, n, pendingDbPath, pendingRoomId);
+  if (!(isPlaying && reusableKey)) {
+    for (const [key,u] of Object.entries(latestData.users||{})) {
+      if (u && u.name === n && u.online !== false && key !== reusableKey) {
+        document.getElementById('modalTitle').textContent = '此暱稱已被使用，請換一個！';
+        return;
+      }
     }
   }
   myName = n;
@@ -1158,13 +1182,14 @@ async function enterRoom(id, dbKey) {
   const roomData = roomSnap.val() || pendingData || {};
   currentKey = findReusableSeatKey(roomData, myName, dbKey, id);
   let uRef;
+  const isVisibleNow = document.visibilityState !== 'hidden';
   if (currentKey) {
     uRef = ref(db, `${dbKey}/${id}/users/${currentKey}`);
-    await update(uRef, { name: myName, online: true, rejoinedAt: Date.now() });
+    await update(uRef, { name: myName, online: isVisibleNow, rejoinedAt: Date.now(), lastSeen: serverTimestamp() });
   } else {
     uRef = push(ref(db, `${dbKey}/${id}/users`));
     currentKey = uRef.key;
-    await set(uRef, { name: myName, online: true, joinedAt: Date.now() });
+    await set(uRef, { name: myName, online: isVisibleNow, joinedAt: Date.now(), lastSeen: serverTimestamp() });
   }
   localStorage.setItem(seatStorageKey(dbKey,id), currentKey);
   const isCreatorClient = pendingCreatorRoomId === id
@@ -1177,13 +1202,25 @@ async function enterRoom(id, dbKey) {
     roomData.creatorKey = currentKey;
   }
   onDisconnect(uRef).update({ online: false });
+  if (unsubConnected) { unsubConnected(); unsubConnected = null; }
+  unsubConnected = onValue(ref(db, '.info/connected'), connSnap => {
+    if (connSnap.val() === true && currentRoomId && currentKey && currentType) {
+      const liveUserRef = ref(db, `${DB[currentType]}/${currentRoomId}/users/${currentKey}`);
+      onDisconnect(liveUserRef).update({ online: false });
+      if (document.visibilityState !== 'hidden') {
+        update(liveUserRef, { online: true, lastSeen: serverTimestamp() }).catch(() => {});
+      }
+    }
+  });
   clearInterval(presenceTimer);
   presenceTimer = setInterval(()=>{
-    if(currentRoomId&&currentKey&&currentType) update(ref(db,`${DB[currentType]}/${currentRoomId}/users/${currentKey}`),{online:true,lastSeen:Date.now()});
-  },15000);
+    if(currentRoomId&&currentKey&&currentType&&document.visibilityState!=='hidden') {
+      update(ref(db,`${DB[currentType]}/${currentRoomId}/users/${currentKey}`),{online:true,lastSeen:serverTimestamp()}).catch(()=>{});
+    }
+  },5000);
 
   document.getElementById('roomTitle').textContent =
-    `${currentType==='big2'?'🃏 大老二':'🀄 麻將'} — ${pendingData ? pendingData.name : ''}`;
+    `${currentType==='big2'?'🃏 大老二':'🀄 麻將'} — ${roomData.name || (pendingData ? pendingData.name : '')}`;
   showSec('gameArea');
   document.getElementById('b2-wrapper').classList.toggle('hidden', currentType !== 'big2');
   document.getElementById('mj-wrapper').classList.toggle('hidden', currentType !== 'mahjong');
@@ -1199,8 +1236,37 @@ async function enterRoom(id, dbKey) {
   });
 }
 
+function markSelfOfflineOnLeaveOrLock() {
+  mjClearOfflineBotTimer();
+  if (currentRoomId && currentKey && currentType) {
+    const liveUserRef = ref(db, `${DB[currentType]}/${currentRoomId}/users/${currentKey}`);
+    update(liveUserRef, { online: false }).catch(() => {});
+  }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (!currentRoomId || !currentKey || !currentType) return;
+  const liveUserRef = ref(db, `${DB[currentType]}/${currentRoomId}/users/${currentKey}`);
+  if (document.visibilityState === 'visible') {
+    onDisconnect(liveUserRef).update({ online: false });
+    update(liveUserRef, { online: true, lastSeen: serverTimestamp() }).catch(() => {});
+    if (roomCache) {
+      if (currentType === 'big2') renderB2(roomCache);
+      else renderMJ(roomCache);
+    }
+  } else {
+    markSelfOfflineOnLeaveOrLock();
+  }
+});
+
+window.addEventListener('pagehide', markSelfOfflineOnLeaveOrLock);
+window.addEventListener('beforeunload', markSelfOfflineOnLeaveOrLock);
+
 window.leaveRoom = () => {
   clearInterval(presenceTimer);
+  clearTimeout(mjActionTimer);
+  mjClearOfflineBotTimer();
+  if (unsubConnected) { unsubConnected(); unsubConnected = null; }
   if (currentRoomId && currentKey) {
     update(ref(db,`${DB[currentType]}/${currentRoomId}/users/${currentKey}`),{online:false})
       .finally(()=>{ if(unsubRoom) unsubRoom(); location.reload(); });
@@ -1403,35 +1469,40 @@ window.b2Play = async () => {
     alert('出牌壓不過！請選更大的牌。');return;
   }
   b2Busy=true;
-  const newHand=myHand.filter((_,i)=>!b2Sel.includes(i));
-  b2Sel=[];
-  const upd={};
-  upd[`hands/${currentKey}`]=newHand;
-  upd['topCards']=played;
-  upd['topPlayerId']=currentKey;
-  upd['passCount']=0;
-  const fin=[...(d.finishedPlayers||[])];
-  if(!newHand.length) fin.push(currentKey);
-  upd['finishedPlayers']=fin;
-  const remaining=order.filter(p=>!fin.includes(p));
-  if(remaining.length<=0||(remaining.length===1&&order.length>1)){
-    upd['gameState']='ended';
-    const finalRankings=[...fin];
-    if(remaining.length===1) finalRankings.push(remaining[0]);
-    upd['b2Rankings']=finalRankings;
-    const winN=d.users?.[finalRankings[0]]?.name||d.users?.[currentKey]?.name||myName;
-    upd['winnerName']=winN;
-    upd['winnerId']=finalRankings[0]||currentKey;
-  } else {
-    let ni=(order.indexOf(currentKey)+1)%order.length;
-    for(let t=0;t<order.length;t++){
-      if(!fin.includes(order[ni])) break;
-      ni=(ni+1)%order.length;
+  try {
+    const newHand=myHand.filter((_,i)=>!b2Sel.includes(i));
+    b2Sel=[];
+    const upd={};
+    upd[`hands/${currentKey}`]=newHand;
+    upd['topCards']=played;
+    upd['topPlayerId']=currentKey;
+    upd['passCount']=0;
+    const fin=[...(d.finishedPlayers||[])];
+    if(!newHand.length) fin.push(currentKey);
+    upd['finishedPlayers']=fin;
+    const remaining=order.filter(p=>!fin.includes(p));
+    if(remaining.length<=0||(remaining.length===1&&order.length>1)){
+      upd['gameState']='ended';
+      const finalRankings=[...fin];
+      if(remaining.length===1) finalRankings.push(remaining[0]);
+      upd['b2Rankings']=finalRankings;
+      const winN=d.users?.[finalRankings[0]]?.name||d.users?.[currentKey]?.name||myName;
+      upd['winnerName']=winN;
+      upd['winnerId']=finalRankings[0]||currentKey;
+    } else {
+      let ni=(order.indexOf(currentKey)+1)%order.length;
+      for(let t=0;t<order.length;t++){
+        if(!fin.includes(order[ni])) break;
+        ni=(ni+1)%order.length;
+      }
+      upd['turnIndex']=ni;
     }
-    upd['turnIndex']=ni;
+    await update(ref(db,`big_2_room/${currentRoomId}`),upd);
+  } catch(err) {
+    console.error('b2Play error:', err);
+  } finally {
+    b2Busy=false;
   }
-  await update(ref(db,`big_2_room/${currentRoomId}`),upd);
-  b2Busy=false;
 };
 
 window.b2Pass = async () => {
@@ -1442,23 +1513,28 @@ window.b2Pass = async () => {
   if(order[d.turnIndex]!==currentKey) return;
   if(!d.topCards||!d.topCards.length){alert('第一手不能PASS！');return;}
   b2Busy=true;
-  const fin=d.finishedPlayers||[];
-  const active=order.filter(p=>!fin.includes(p));
-  const newPass=(d.passCount||0)+1;
-  const upd={};
-  if(newPass>=active.length-1){
-    upd['topCards']=[];upd['topPlayerId']=null;upd['passCount']=0;
-  } else {
-    upd['passCount']=newPass;
+  try {
+    const fin=d.finishedPlayers||[];
+    const active=order.filter(p=>!fin.includes(p));
+    const newPass=(d.passCount||0)+1;
+    const upd={};
+    if(newPass>=active.length-1){
+      upd['topCards']=[];upd['topPlayerId']=null;upd['passCount']=0;
+    } else {
+      upd['passCount']=newPass;
+    }
+    let ni=(order.indexOf(currentKey)+1)%order.length;
+    for(let t=0;t<order.length;t++){
+      if(!fin.includes(order[ni])) break;
+      ni=(ni+1)%order.length;
+    }
+    upd['turnIndex']=ni;
+    await update(ref(db,`big_2_room/${currentRoomId}`),upd);
+  } catch(err) {
+    console.error('b2Pass error:', err);
+  } finally {
+    b2Busy=false;
   }
-  let ni=(order.indexOf(currentKey)+1)%order.length;
-  for(let t=0;t<order.length;t++){
-    if(!fin.includes(order[ni])) break;
-    ni=(ni+1)%order.length;
-  }
-  upd['turnIndex']=ni;
-  await update(ref(db,`big_2_room/${currentRoomId}`),upd);
-  b2Busy=false;
 };
 
 function renderB2(d) {
@@ -2188,38 +2264,41 @@ window.mjDraw = async () => {
   if(order[d.turnIndex]!==currentKey) return;
   if(!d.drawPhase) return;
   if(d.actionPending) return;
-  if(mjShouldRyukyoku(d.deck)){
-    mjBusy=true;
-    await mjEndRyukyoku();
-    mjBusy=false;
-    return;
-  }
   mjBusy=true;
-  const deck=[...d.deck];
-  const drawn=deck.shift();
-  const hand=[...(d.hands?.[currentKey]||[]),drawn];
-  const flowerArr=[...((d.flowers||{})[currentKey]||[])];
-  drawWithFlowerReplace(hand, flowerArr, deck);
-  const upd={};
-  upd[`hands/${currentKey}`]=hand;
-  upd[`flowers/${currentKey}`]=flowerArr;
-  upd['deck']=deck;
-  upd['drawPhase']=false;
-  upd[`gangDraw/${currentKey}`]=null;
-  upd[`lastDrawn/${currentKey}`]= hand[hand.length-1]?.uid ?? null;
-  const myMelds=d.melds?.[currentKey]||[];
-  const anGangs=mjCanAnGang(hand);
-  const addGangs=mjCanAddGang(hand,myMelds);
-  const acts={};
-  if(mjIsWinWithMelds(hand, myMelds.length)) acts.zimo=true;
-  if(anGangs.length) acts.angang=anGangs;
-  if(addGangs.length) acts.addgang=addGangs;
-  if(Object.keys(acts).length){
-    upd['actionPending']={type:'selfAct',player:currentKey,acts,createdAt:Date.now()};
+  try {
+    if(mjShouldRyukyoku(d.deck)){
+      await mjEndRyukyoku();
+      return;
+    }
+    const deck=[...d.deck];
+    const drawn=deck.shift();
+    const hand=[...(d.hands?.[currentKey]||[]),drawn];
+    const flowerArr=[...((d.flowers||{})[currentKey]||[])];
+    drawWithFlowerReplace(hand, flowerArr, deck);
+    const upd={};
+    upd[`hands/${currentKey}`]=hand;
+    upd[`flowers/${currentKey}`]=flowerArr;
+    upd['deck']=deck;
+    upd['drawPhase']=false;
+    upd[`gangDraw/${currentKey}`]=null;
+    upd[`lastDrawn/${currentKey}`]= hand[hand.length-1]?.uid ?? null;
+    const myMelds=d.melds?.[currentKey]||[];
+    const anGangs=mjCanAnGang(hand);
+    const addGangs=mjCanAddGang(hand,myMelds);
+    const acts={};
+    if(mjIsWinWithMelds(hand, myMelds.length)) acts.zimo=true;
+    if(anGangs.length) acts.angang=anGangs;
+    if(addGangs.length) acts.addgang=addGangs;
+    if(Object.keys(acts).length){
+      upd['actionPending']={type:'selfAct',player:currentKey,acts,createdAt:Date.now()};
+    }
+    if(mjShouldRyukyoku(deck) && !acts.zimo) Object.assign(upd, mjRyukyokuPayload());
+    await update(ref(db,`majong_room/${currentRoomId}`),upd);
+  } catch(err) {
+    console.error('mjDraw error:', err);
+  } finally {
+    mjBusy=false;
   }
-  if(mjShouldRyukyoku(deck) && !acts.zimo) Object.assign(upd, mjRyukyokuPayload());
-  await update(ref(db,`majong_room/${currentRoomId}`),upd);
-  mjBusy=false;
 };
 
 window.mjDiscard = async () => {
@@ -2370,30 +2449,35 @@ window.mjAnGang = async () => {
   }
   mjBusy=true;
   mjSel=-1;
-  const tileObj=myHand.find(t=>t.id===targetId);
-  let removed=0;
-  const newHand=myHand.filter(t=>{ if(t.id===targetId&&removed<4){removed++;return false;} return true; });
-  const melds={...(d.melds||{})};
-  if(!melds[currentKey]) melds[currentKey]=[];
-  melds[currentKey].push({type:'angang',tiles:[tileObj,tileObj,tileObj,tileObj]});
-  const deck=[...(d.deck||[])];
-  const flowerArr=[...((d.flowers||{})[currentKey]||[])];
-  if(!deck.length || mjShouldRyukyoku(deck)){ await mjEndRyukyoku(); mjBusy=false; return; }
-  const extra=deck.shift();
-  newHand.push(extra);
-  drawWithFlowerReplace(newHand,flowerArr,deck);
-  const upd={};
-  upd[`hands/${currentKey}`]=newHand;
-  upd[`flowers/${currentKey}`]=flowerArr;
-  upd['melds']=melds; upd['deck']=deck;
-  upd[`lastDrawn/${currentKey}`]= newHand[newHand.length-1]?.uid ?? null;
-  upd[`gangDraw/${currentKey}`]=true;
-  upd['actionPending']=null; upd['drawPhase']=false; upd['turnUpdatedAt']=Date.now();
-  const nextActs=mjBuildSelfAct(newHand, melds[currentKey], true);
-  if(Object.keys(nextActs).length) upd['actionPending']={type:'selfAct',player:currentKey,acts:nextActs,createdAt:Date.now()};
-  else if(mjShouldRyukyoku(deck)) Object.assign(upd, mjRyukyokuPayload());
-  await update(ref(db,`majong_room/${currentRoomId}`),upd);
-  mjBusy=false;
+  try {
+    const tileObj=myHand.find(t=>t.id===targetId);
+    let removed=0;
+    const newHand=myHand.filter(t=>{ if(t.id===targetId&&removed<4){removed++;return false;} return true; });
+    const melds={...(d.melds||{})};
+    if(!melds[currentKey]) melds[currentKey]=[];
+    melds[currentKey].push({type:'angang',tiles:[tileObj,tileObj,tileObj,tileObj]});
+    const deck=[...(d.deck||[])];
+    const flowerArr=[...((d.flowers||{})[currentKey]||[])];
+    if(!deck.length || mjShouldRyukyoku(deck)){ await mjEndRyukyoku(); return; }
+    const extra=deck.shift();
+    newHand.push(extra);
+    drawWithFlowerReplace(newHand,flowerArr,deck);
+    const upd={};
+    upd[`hands/${currentKey}`]=newHand;
+    upd[`flowers/${currentKey}`]=flowerArr;
+    upd['melds']=melds; upd['deck']=deck;
+    upd[`lastDrawn/${currentKey}`]= newHand[newHand.length-1]?.uid ?? null;
+    upd[`gangDraw/${currentKey}`]=true;
+    upd['actionPending']=null; upd['drawPhase']=false; upd['turnUpdatedAt']=Date.now();
+    const nextActs=mjBuildSelfAct(newHand, melds[currentKey], true);
+    if(Object.keys(nextActs).length) upd['actionPending']={type:'selfAct',player:currentKey,acts:nextActs,createdAt:Date.now()};
+    else if(mjShouldRyukyoku(deck)) Object.assign(upd, mjRyukyokuPayload());
+    await update(ref(db,`majong_room/${currentRoomId}`),upd);
+  } catch(err) {
+    console.error('mjAnGang error:', err);
+  } finally {
+    mjBusy=false;
+  }
 };
 
 window.mjAddGang = async () => {
@@ -2418,52 +2502,57 @@ window.mjAddGang = async () => {
   }
   mjBusy=true;
   mjSel=-1;
-  // 搶槓判定：其他玩家可胡此張則先讓他們表態
-  const robTile=MJ_TILE_MAP[targetId];
-  const robbers=(d.playerOrder||[]).filter(pid=>
-    pid!==currentKey && mjIsActivePlayer(d,pid) &&
-    mjCanHu(d.hands?.[pid]||[], robTile, (d.melds?.[pid]||[]).length)
-  );
-  if(robbers.length){
-    const clean=JSON.parse(JSON.stringify((d.hands?.[currentKey]||[]).find(t=>t.id===targetId)||robTile));
-    await update(ref(db,`majong_room/${currentRoomId}`),{
-      actionPending:{
-        tile:clean, from:currentKey,
-        options:robbers.map(pid=>({pid,types:['hu'],chiOpts:[]})),
-        robKong:true, gangTargetId:targetId,
-        afterTurn:d.turnIndex, createdAt:Date.now()
-      }
-    });
-    mjBusy=false; return;
+  try {
+    // 搶槓判定：其他玩家可胡此張則先讓他們表態
+    const robTile=MJ_TILE_MAP[targetId];
+    const robbers=(d.playerOrder||[]).filter(pid=>
+      pid!==currentKey && mjIsActivePlayer(d,pid) &&
+      mjCanHu(d.hands?.[pid]||[], robTile, (d.melds?.[pid]||[]).length)
+    );
+    if(robbers.length){
+      const clean=JSON.parse(JSON.stringify((d.hands?.[currentKey]||[]).find(t=>t.id===targetId)||robTile));
+      await update(ref(db,`majong_room/${currentRoomId}`),{
+        actionPending:{
+          tile:clean, from:currentKey,
+          options:robbers.map(pid=>({pid,types:['hu'],chiOpts:[]})),
+          robKong:true, gangTargetId:targetId,
+          afterTurn:d.turnIndex, createdAt:Date.now()
+        }
+      });
+      return;
+    }
+    const tileObj=myHand.find(t=>t.id===targetId);
+    let removed=0;
+    const newHand=myHand.filter(t=>{ if(t.id===targetId&&removed<1){removed++;return false;} return true; });
+    const melds={...(d.melds||{})};
+    const arr=[...(melds[currentKey]||[])];
+    const mi=arr.findIndex(m=>m.type==='peng'&&m.tiles[0].id===targetId);
+    if(mi>=0){
+      arr[mi]={type:'addgang',tiles:[tileObj,tileObj,tileObj,tileObj]};
+    }
+    melds[currentKey]=arr;
+    const deck=[...(d.deck||[])];
+    const flowerArr=[...((d.flowers||{})[currentKey]||[])];
+    if(!deck.length || mjShouldRyukyoku(deck)){ await mjEndRyukyoku(); return; }
+    const extra=deck.shift();
+    newHand.push(extra);
+    drawWithFlowerReplace(newHand,flowerArr,deck);
+    const upd={};
+    upd[`hands/${currentKey}`]=newHand;
+    upd[`flowers/${currentKey}`]=flowerArr;
+    upd['melds']=melds; upd['deck']=deck;
+    upd[`lastDrawn/${currentKey}`]= newHand[newHand.length-1]?.uid ?? null;
+    upd[`gangDraw/${currentKey}`]=true;
+    upd['actionPending']=null; upd['drawPhase']=false; upd['turnUpdatedAt']=Date.now();
+    const nextActs=mjBuildSelfAct(newHand, melds[currentKey], true);
+    if(Object.keys(nextActs).length) upd['actionPending']={type:'selfAct',player:currentKey,acts:nextActs,createdAt:Date.now()};
+    else if(mjShouldRyukyoku(deck)) Object.assign(upd, mjRyukyokuPayload());
+    await update(ref(db,`majong_room/${currentRoomId}`),upd);
+  } catch(err) {
+    console.error('mjAddGang error:', err);
+  } finally {
+    mjBusy=false;
   }
-  const tileObj=myHand.find(t=>t.id===targetId);
-  let removed=0;
-  const newHand=myHand.filter(t=>{ if(t.id===targetId&&removed<1){removed++;return false;} return true; });
-  const melds={...(d.melds||{})};
-  const arr=[...(melds[currentKey]||[])];
-  const mi=arr.findIndex(m=>m.type==='peng'&&m.tiles[0].id===targetId);
-  if(mi>=0){
-    arr[mi]={type:'addgang',tiles:[tileObj,tileObj,tileObj,tileObj]};
-  }
-  melds[currentKey]=arr;
-  const deck=[...(d.deck||[])];
-  const flowerArr=[...((d.flowers||{})[currentKey]||[])];
-  if(!deck.length || mjShouldRyukyoku(deck)){ await mjEndRyukyoku(); mjBusy=false; return; }
-  const extra=deck.shift();
-  newHand.push(extra);
-  drawWithFlowerReplace(newHand,flowerArr,deck);
-  const upd={};
-  upd[`hands/${currentKey}`]=newHand;
-  upd[`flowers/${currentKey}`]=flowerArr;
-  upd['melds']=melds; upd['deck']=deck;
-  upd[`lastDrawn/${currentKey}`]= newHand[newHand.length-1]?.uid ?? null;
-  upd[`gangDraw/${currentKey}`]=true;
-  upd['actionPending']=null; upd['drawPhase']=false; upd['turnUpdatedAt']=Date.now();
-  const nextActs=mjBuildSelfAct(newHand, melds[currentKey], true);
-  if(Object.keys(nextActs).length) upd['actionPending']={type:'selfAct',player:currentKey,acts:nextActs,createdAt:Date.now()};
-  else if(mjShouldRyukyoku(deck)) Object.assign(upd, mjRyukyokuPayload());
-  await update(ref(db,`majong_room/${currentRoomId}`),upd);
-  mjBusy=false;
 };
 
 function mjHuPlayerPassed(ap, pid){
@@ -2804,79 +2893,84 @@ window.mjZimo = async () => {
               || (ap?.type==='selfAct'&&ap.player===currentKey&&ap.acts?.zimo);
   if(!zimoOK) return;
   mjBusy=true;
-  const myHand=d.hands?.[currentKey]||[];
-  const order=d.playerOrder||[];
-  const money={...(d.money||{})};
-  const prevMoney={...(d.money||{})};
-  const bIdx=d.bankerIdx||0;
-  const isDealer=order[bIdx]===currentKey;
-  const streak=d.dealerStreak||0;
-  const winTile=myHand[myHand.length-1];
-  const baseHand=myHand.slice(0,-1);
-  const myFlowers=(d.flowers||{})[currentKey]||[];
-  const myIdx=order.indexOf(currentKey);
-  const seatWind=(myIdx-bIdx+order.length)%order.length;
-  const allDiscards=d.discards||[];
-  const myDiscardsCount=allDiscards.filter(t=>t.by===currentKey).length;
-  const fanRes=mjCalcFan({
-    hand:baseHand, winTile, isTsumo:true,
-    melds:d.melds?.[currentKey]||[], flowers:myFlowers,
-    circleWind:d.circleWind||0, seatWind,
-    isDealer, dealerStreak:streak,
-    deckLeft:(d.deck||[]).length,
-    afterGang:!!(d.gangDraw||{})[currentKey],
-    isRobKong:false,
-    playerCount:order.length,
-    discardsCount:allDiscards.length,
-    myDiscardsCount
-  });
-  const baseFan=fanRes.fan;
-  const displayWinFan=isDealer ? (baseFan + 1 + streak*2) : baseFan;
-  const fanList=[...fanRes.detail];
-  if(isDealer||order.some(pid=>pid!==currentKey&&order[bIdx]===pid)){
-    fanList.push(streak>0?`莊家連${streak}拉${streak} +${1+streak*2}台（對莊家/由莊家計）`:`莊家 +${1+streak*2}台（對莊家/由莊家計）`);
-  }
-  const fanDetail=fanList.join(' / ');
-  let totalGet=0;
-  const baseMoney=300, fanMoney=100;
-  order.forEach(pid=>{
-    if(pid===currentKey) return;
-    const pidIsDealer = order[bIdx]===pid;
-    let currentFan=baseFan;
-    if(isDealer||pidIsDealer) currentFan += (1 + streak*2);
-    const owed=baseMoney+(currentFan*fanMoney);
-    money[pid]=(money[pid]||3000)-owed;
-    totalGet+=owed;
-  });
-  money[currentKey]=(money[currentKey]||3000)+totalGet;
-  let nextB=bIdx; let bankerChanged=false; let nextStreak=streak;
-  if(!isDealer){ nextB=(bIdx+1)%order.length; bankerChanged=true; nextStreak=0; }
-  else { nextStreak+=1; }
-  const moneyDelta={};
-  order.forEach(pid=>{ moneyDelta[pid]=(money[pid]??3000)-(prevMoney[pid]??3000); });
-  const winTingTxt=mjTingTextOf(baseHand, (d.melds?.[currentKey]||[]).length);
-  const ranking=mjMoneyRankingText({...d,money}, money);
-  if(mjCheckBankruptcy(money, order)){
-    await update(ref(db,`majong_room/${currentRoomId}`),{
-      gameState:'ended',endType:'bankrupt',
-      winnerName:d.users?.[currentKey]?.name||myName,
-      winnerId:currentKey,winTile,winFan:displayWinFan,winPay:totalGet,
-      money,nextBankerIdx:nextB,bankerChanged,dealerStreak:nextStreak,
-      moneyDelta,fanList,winTingTxt,loserId:null,fanDetail,
-      endDetail:ranking,mjRanking:ranking,actionPending:null
+  try {
+    const myHand=d.hands?.[currentKey]||[];
+    const order=d.playerOrder||[];
+    const money={...(d.money||{})};
+    const prevMoney={...(d.money||{})};
+    const bIdx=d.bankerIdx||0;
+    const isDealer=order[bIdx]===currentKey;
+    const streak=d.dealerStreak||0;
+    const winTile=myHand[myHand.length-1];
+    const baseHand=myHand.slice(0,-1);
+    const myFlowers=(d.flowers||{})[currentKey]||[];
+    const myIdx=order.indexOf(currentKey);
+    const seatWind=(myIdx-bIdx+order.length)%order.length;
+    const allDiscards=d.discards||[];
+    const myDiscardsCount=allDiscards.filter(t=>t.by===currentKey).length;
+    const fanRes=mjCalcFan({
+      hand:baseHand, winTile, isTsumo:true,
+      melds:d.melds?.[currentKey]||[], flowers:myFlowers,
+      circleWind:d.circleWind||0, seatWind,
+      isDealer, dealerStreak:streak,
+      deckLeft:(d.deck||[]).length,
+      afterGang:!!(d.gangDraw||{})[currentKey],
+      isRobKong:false,
+      playerCount:order.length,
+      discardsCount:allDiscards.length,
+      myDiscardsCount
     });
-  } else {
-    const detail=buildMoneyDetail(order,d.users,money);
-    await update(ref(db,`majong_room/${currentRoomId}`),{
-      gameState:'ended',endType:'zimo',
-      winnerName:d.users?.[currentKey]?.name||myName,
-      winnerId:currentKey,winTile,winFan:displayWinFan,winPay:totalGet,
-      money,nextBankerIdx:nextB,bankerChanged,dealerStreak:nextStreak,
-      moneyDelta,fanList,winTingTxt,loserId:null,
-      endDetail:detail,fanDetail
+    const baseFan=fanRes.fan;
+    const displayWinFan=isDealer ? (baseFan + 1 + streak*2) : baseFan;
+    const fanList=[...fanRes.detail];
+    if(isDealer||order.some(pid=>pid!==currentKey&&order[bIdx]===pid)){
+      fanList.push(streak>0?`莊家連${streak}拉${streak} +${1+streak*2}台（對莊家/由莊家計）`:`莊家 +${1+streak*2}台（對莊家/由莊家計）`);
+    }
+    const fanDetail=fanList.join(' / ');
+    let totalGet=0;
+    const baseMoney=300, fanMoney=100;
+    order.forEach(pid=>{
+      if(pid===currentKey) return;
+      const pidIsDealer = order[bIdx]===pid;
+      let currentFan=baseFan;
+      if(isDealer||pidIsDealer) currentFan += (1 + streak*2);
+      const owed=baseMoney+(currentFan*fanMoney);
+      money[pid]=(money[pid]||3000)-owed;
+      totalGet+=owed;
     });
+    money[currentKey]=(money[currentKey]||3000)+totalGet;
+    let nextB=bIdx; let bankerChanged=false; let nextStreak=streak;
+    if(!isDealer){ nextB=(bIdx+1)%order.length; bankerChanged=true; nextStreak=0; }
+    else { nextStreak+=1; }
+    const moneyDelta={};
+    order.forEach(pid=>{ moneyDelta[pid]=(money[pid]??3000)-(prevMoney[pid]??3000); });
+    const winTingTxt=mjTingTextOf(baseHand, (d.melds?.[currentKey]||[]).length);
+    const ranking=mjMoneyRankingText({...d,money}, money);
+    if(mjCheckBankruptcy(money, order)){
+      await update(ref(db,`majong_room/${currentRoomId}`),{
+        gameState:'ended',endType:'bankrupt',
+        winnerName:d.users?.[currentKey]?.name||myName,
+        winnerId:currentKey,winTile,winFan:displayWinFan,winPay:totalGet,
+        money,nextBankerIdx:nextB,bankerChanged,dealerStreak:nextStreak,
+        moneyDelta,fanList,winTingTxt,loserId:null,fanDetail,
+        endDetail:ranking,mjRanking:ranking,actionPending:null
+      });
+    } else {
+      const detail=buildMoneyDetail(order,d.users,money);
+      await update(ref(db,`majong_room/${currentRoomId}`),{
+        gameState:'ended',endType:'zimo',
+        winnerName:d.users?.[currentKey]?.name||myName,
+        winnerId:currentKey,winTile,winFan:displayWinFan,winPay:totalGet,
+        money,nextBankerIdx:nextB,bankerChanged,dealerStreak:nextStreak,
+        moneyDelta,fanList,winTingTxt,loserId:null,
+        endDetail:detail,fanDetail
+      });
+    }
+  } catch(err) {
+    console.error('mjZimo error:', err);
+  } finally {
+    mjBusy=false;
   }
-  mjBusy=false;
 };
 
 window.mjPassAct = async () => {
@@ -2914,7 +3008,9 @@ function buildMoneyDetail(order,users,money){
 }
 
 function mjIsActivePlayer(d,pid){
-  return !!pid && !!d.users?.[pid] && d.users[pid].online !== false;
+  if(!pid || !d?.users?.[pid]) return false;
+  const order=d.playerOrder||[];
+  return !order.length || order.includes(pid);
 }
 function mjNextActiveIndex(d,startIdx){
   const order=d.playerOrder||[];
@@ -2933,6 +3029,35 @@ function mjResolvePendingAfterPass(d, options){
 }
 function apIndexSafe(v,fallback){ return Number.isInteger(v) ? v : fallback; }
 
+function applySlashUpdates(baseObj, upd){
+  const root = JSON.parse(JSON.stringify(baseObj || {}));
+  Object.entries(upd || {}).forEach(([path, val]) => {
+    const parts = path.split('/');
+    let cur = root;
+    for(let i = 0; i < parts.length - 1; i++){
+      const k = parts[i];
+      if(cur[k] == null || typeof cur[k] !== 'object') cur[k] = {};
+      cur = cur[k];
+    }
+    const last = parts[parts.length - 1];
+    if(val === null || val === undefined) delete cur[last];
+    else cur[last] = val;
+  });
+  return root;
+}
+
+function scheduleMjActionTimeout(d){
+  clearTimeout(mjActionTimer);
+  mjActionTimer=null;
+  if(!currentRoomId || currentType!=='mahjong' || !d || d.gameState!=='playing') return;
+  const ap=d.actionPending;
+  if(!ap || !ap.createdAt) return;
+  const delay=Math.max(120, MJ_ACTION_TIMEOUT - (Date.now() - ap.createdAt) + 150);
+  mjActionTimer=setTimeout(()=>{
+    if(roomCache) mjAutoRecoverDeadlock(roomCache);
+  }, delay);
+}
+
 let mjRecovering=false;
 function mjAutoRecoverDeadlock(d){
   if(mjRecovering||!currentRoomId||currentType!=='mahjong'||!d||d.gameState!=='playing') return;
@@ -2945,50 +3070,534 @@ function mjAutoRecoverDeadlock(d){
   if(!order.length) return;
   const now=Date.now();
   const ap=d.actionPending;
-  const upd={};
   if(ap?.options){
     const activeOpts=(ap.options||[]).filter(o=>mjIsActivePlayer(d,o.pid));
     const timedOut = !!ap.createdAt && now-ap.createdAt>MJ_ACTION_TIMEOUT;
     if(timedOut){
-      // 超時：把尚未表態的活躍玩家一律視為 PASS，再嘗試結算既有意圖（吃/碰/槓）
-      const responded={...(ap.responded||{})};
-      let changed=false;
-      activeOpts.forEach(o=>{ if(!responded[o.pid]){ responded[o.pid]=true; changed=true; } });
-      const newAp={...ap, responded};
-      const resolved=mjTryResolveIntents(d, newAp);
-      if(resolved){
-        Object.assign(upd, resolved);
-      } else if(changed || activeOpts.length !== (ap.options||[]).length){
-        Object.assign(upd, mjResolvePendingAfterPass(d, []));
-      } else {
-        Object.assign(upd, mjResolvePendingAfterPass(d, []));
-      }
-    } else if(activeOpts.length !== (ap.options||[]).length){
-      // 有玩家離線：先移除其選項，若剩餘玩家已可結算則直接結算
-      const responded={...(ap.responded||{})};
-      (ap.options||[]).forEach(o=>{ if(!mjIsActivePlayer(d,o.pid)) responded[o.pid]=true; });
-      const newAp={...ap, options:activeOpts, responded};
-      const resolved=mjTryResolveIntents(d, newAp);
-      if(resolved) Object.assign(upd, resolved);
-      else if(activeOpts.length) Object.assign(upd,{'actionPending/options':activeOpts,'actionPending/responded':responded});
-      else Object.assign(upd, mjResolvePendingAfterPass(d, []));
+      // 超時：把尚未表態的玩家一律視為 PASS，再嘗試結算既有意圖（吃/碰/槓）
+      const targetCreatedAt = ap.createdAt;
+      const expectedRound = d.roundNum || 0;
+      mjRecovering=true;
+      runTransaction(ref(db,`majong_room/${currentRoomId}`), cur => {
+        if(!cur || cur.gameState!=='playing') return;
+        if((cur.roundNum || 0) !== expectedRound) return;
+        const curAp = cur.actionPending;
+        if(!curAp?.options || curAp.createdAt !== targetCreatedAt) return;
+        if(Date.now() - curAp.createdAt <= MJ_ACTION_TIMEOUT) return;
+        const curActiveOpts=(curAp.options||[]).filter(o=>mjIsActivePlayer(cur,o.pid));
+        const responded={...(curAp.responded||{})};
+        curActiveOpts.forEach(o=>{ if(!responded[o.pid]) responded[o.pid]=true; });
+        const newAp={...curAp, responded};
+        const resolved=mjTryResolveIntents(cur, newAp);
+        const upd = resolved || mjResolvePendingAfterPass(cur, []);
+        return applySlashUpdates(cur, upd);
+      }).finally(()=>{mjRecovering=false;});
+    } else if(!activeOpts.length){
+      mjRecovering=true;
+      update(ref(db,`majong_room/${currentRoomId}`), mjResolvePendingAfterPass(d, [])).finally(()=>{mjRecovering=false;});
     }
   } else if(ap?.type==='selfAct' || ap?.type==='zimoReady'){
-    if(!mjIsActivePlayer(d,ap.player) || (ap.createdAt && now-ap.createdAt>MJ_ACTION_TIMEOUT)){
-      upd.actionPending=null;
-      upd.drawPhase=false;
-      upd.turnUpdatedAt=now;
+    if(ap.createdAt && now-ap.createdAt>MJ_ACTION_TIMEOUT){
+      const targetCreatedAt = ap.createdAt;
+      const expectedRound = d.roundNum || 0;
+      mjRecovering=true;
+      runTransaction(ref(db,`majong_room/${currentRoomId}`), cur => {
+        if(!cur || cur.gameState!=='playing') return;
+        if((cur.roundNum || 0) !== expectedRound) return;
+        const curAp = cur.actionPending;
+        if(!curAp || (curAp.type!=='selfAct' && curAp.type!=='zimoReady')) return;
+        if(curAp.createdAt !== targetCreatedAt) return;
+        if(Date.now() - curAp.createdAt <= MJ_ACTION_TIMEOUT) return;
+        return { ...cur, actionPending:null, drawPhase:false, turnUpdatedAt:Date.now() };
+      }).finally(()=>{mjRecovering=false;});
     }
   }
-  const turnPid=order[d.turnIndex];
-  if(!ap && !mjIsActivePlayer(d,turnPid)){
-    upd.turnIndex=mjNextActiveIndex(d,d.turnIndex||0);
-    upd.drawPhase=true;
-    upd.turnUpdatedAt=now;
+}
+
+/* ---- 離線聽牌自動代打機制 ---- */
+function mjClearOfflineBotTimer(){
+  clearTimeout(mjOfflineBotTimer);
+  mjOfflineBotTimer = null;
+  mjOfflineBotKey = '';
+}
+
+function mjIsPlayerOffline(d, pid){
+  if(!pid) return true;
+  const u = d?.users?.[pid];
+  if(!u) return true;
+  if(u.online === false) return true;
+  if(typeof u.lastSeen === 'number' && (serverNow() - u.lastSeen) > MJ_OFFLINE_HEARTBEAT_TTL) return true;
+  return false;
+}
+
+function mjFindOfflineValidKong(hand, melds){
+  const meldList = melds || [];
+  const anGangs = mjCanAnGang(hand);
+  for(const targetId of anGangs){
+    let removed = 0;
+    const rem = hand.filter(t => {
+      if(t.id === targetId && removed < 4){ removed++; return false; }
+      return true;
+    });
+    if(mjTenpaiTiles(rem, meldList.length + 1).length > 0){
+      return { type: 'angang', targetId };
+    }
   }
-  if(Object.keys(upd).length){
-    mjRecovering=true;
-    update(ref(db,`majong_room/${currentRoomId}`),upd).finally(()=>{mjRecovering=false;});
+  const addGangs = mjCanAddGang(hand, meldList);
+  for(const targetId of addGangs){
+    let removed = 0;
+    const rem = hand.filter(t => {
+      if(t.id === targetId && removed < 1){ removed++; return false; }
+      return true;
+    });
+    if(mjTenpaiTiles(rem, meldList.length).length > 0){
+      return { type: 'addgang', targetId };
+    }
+  }
+  return null;
+}
+
+function mjCanOfflineMingGangKeepTenpai(d, pid, tile){
+  if(!tile) return false;
+  const hand = d?.hands?.[pid] || [];
+  const melds = d?.melds?.[pid] || [];
+  if(!mjCanGang(hand, tile)) return false;
+  let removed = 0;
+  const rem = hand.filter(t => {
+    if(t.id === tile.id && removed < 3){ removed++; return false; }
+    return true;
+  });
+  return mjTenpaiTiles(rem, melds.length + 1).length > 0;
+}
+
+function mjFindOfflineDiscardIndex(d, pid){
+  const hand = d?.hands?.[pid] || [];
+  const melds = d?.melds?.[pid] || [];
+  if(!hand.length) return -1;
+  const drawnUid = (d.lastDrawn || {})[pid];
+  const drawnIdx = drawnUid != null ? hand.findIndex(t => t.uid === drawnUid) : -1;
+  if(drawnIdx >= 0){
+    const rem = hand.filter((_, i) => i !== drawnIdx);
+    if(mjTenpaiTiles(rem, melds.length).length > 0) return drawnIdx;
+  }
+  for(let i = hand.length - 1; i >= 0; i--){
+    const rem = hand.filter((_, j) => j !== i);
+    if(mjTenpaiTiles(rem, melds.length).length > 0) return i;
+  }
+  return drawnIdx >= 0 ? drawnIdx : hand.length - 1;
+}
+
+function mjIsPlayerTenpaiState(d, pid){
+  const hand = d?.hands?.[pid] || [];
+  const melds = d?.melds?.[pid] || [];
+  const totalEq = hand.length + melds.length * 3;
+  if(totalEq === 16){
+    return mjTenpaiTiles(hand, melds.length).length > 0;
+  }
+  if(totalEq === 17){
+    if(mjIsWinWithMelds(hand, melds.length)) return true;
+    if(mjFindOfflineValidKong(hand, melds)) return true;
+    for(let i = 0; i < hand.length; i++){
+      const rem = hand.filter((_, j) => j !== i);
+      if(mjTenpaiTiles(rem, melds.length).length > 0) return true;
+    }
+  }
+  return false;
+}
+
+function mjBuildZimoSettlement(d, winnerPid){
+  const myHand = d.hands?.[winnerPid] || [];
+  const order = d.playerOrder || [];
+  const money = { ...(d.money || {}) };
+  const prevMoney = { ...(d.money || {}) };
+  const bIdx = d.bankerIdx || 0;
+  const isDealer = order[bIdx] === winnerPid;
+  const streak = d.dealerStreak || 0;
+  const winTile = myHand[myHand.length - 1];
+  const baseHand = myHand.slice(0, -1);
+  const myFlowers = (d.flowers || {})[winnerPid] || [];
+  const myIdx = order.indexOf(winnerPid);
+  const seatWind = (myIdx - bIdx + order.length) % order.length;
+  const allDiscards = d.discards || [];
+  const myDiscardsCount = allDiscards.filter(t => t.by === winnerPid).length;
+  const fanRes = mjCalcFan({
+    hand: baseHand, winTile, isTsumo: true,
+    melds: d.melds?.[winnerPid] || [], flowers: myFlowers,
+    circleWind: d.circleWind || 0, seatWind,
+    isDealer, dealerStreak: streak,
+    deckLeft: (d.deck || []).length,
+    afterGang: !!(d.gangDraw || {})[winnerPid],
+    isRobKong: false,
+    playerCount: order.length,
+    discardsCount: allDiscards.length,
+    myDiscardsCount
+  });
+  const baseFan = fanRes.fan;
+  const displayWinFan = isDealer ? (baseFan + 1 + streak * 2) : baseFan;
+  const fanList = [...fanRes.detail];
+  if(isDealer || order.some(pid => pid !== winnerPid && order[bIdx] === pid)){
+    fanList.push(streak > 0 ? `莊家連${streak}拉${streak} +${1 + streak * 2}台（對莊家/由莊家計）` : `莊家 +${1 + streak * 2}台（對莊家/由莊家計）`);
+  }
+  const fanDetail = fanList.join(' / ');
+  let totalGet = 0;
+  const baseMoney = 300, fanMoney = 100;
+  order.forEach(pid => {
+    if(pid === winnerPid) return;
+    const pidIsDealer = order[bIdx] === pid;
+    let currentFan = baseFan;
+    if(isDealer || pidIsDealer) currentFan += (1 + streak * 2);
+    const owed = baseMoney + (currentFan * fanMoney);
+    money[pid] = (money[pid] || 3000) - owed;
+    totalGet += owed;
+  });
+  money[winnerPid] = (money[winnerPid] || 3000) + totalGet;
+  let nextB = bIdx; let bankerChanged = false; let nextStreak = streak;
+  if(!isDealer){ nextB = (bIdx + 1) % order.length; bankerChanged = true; nextStreak = 0; }
+  else { nextStreak += 1; }
+  const moneyDelta = {};
+  order.forEach(pid => { moneyDelta[pid] = (money[pid] ?? 3000) - (prevMoney[pid] ?? 3000); });
+  const winTingTxt = mjTingTextOf(baseHand, (d.melds?.[winnerPid] || []).length);
+  const ranking = mjMoneyRankingText({ ...d, money }, money);
+  const wName = d.users?.[winnerPid]?.name || '?';
+  if(mjCheckBankruptcy(money, order)){
+    return {
+      gameState: 'ended', endType: 'bankrupt',
+      winnerName: wName,
+      winnerId: winnerPid, winTile, winFan: displayWinFan, winPay: totalGet,
+      money, nextBankerIdx: nextB, bankerChanged, dealerStreak: nextStreak,
+      moneyDelta, fanList, winTingTxt, loserId: null, fanDetail,
+      endDetail: ranking, mjRanking: ranking, actionPending: null
+    };
+  }
+  const detail = buildMoneyDetail(order, d.users, money);
+  return {
+    gameState: 'ended', endType: 'zimo',
+    winnerName: wName,
+    winnerId: winnerPid, winTile, winFan: displayWinFan, winPay: totalGet,
+    money, nextBankerIdx: nextB, bankerChanged, dealerStreak: nextStreak,
+    moneyDelta, fanList, winTingTxt, loserId: null,
+    endDetail: detail, fanDetail, actionPending: null
+  };
+}
+
+function mjDetectOfflineTenpaiTask(d){
+  if(!d || d.gameState !== 'playing') return null;
+  const order = d.playerOrder || [];
+  if(!order.length) return null;
+  const ap = d.actionPending;
+
+  if(ap?.options){
+    const candidateOpt = (ap.options || []).find(o =>
+      mjIsActivePlayer(d, o.pid) &&
+      !(ap.responded || {})[o.pid] &&
+      mjIsPlayerOffline(d, o.pid) &&
+      mjIsPlayerTenpaiState(d, o.pid)
+    );
+    if(candidateOpt){
+      const pid = candidateOpt.pid;
+      if(candidateOpt.types.includes('hu')){
+        return { pid, actionType: 'optHu', delayMs: 3000 };
+      }
+      if(candidateOpt.types.includes('gang') && mjCanOfflineMingGangKeepTenpai(d, pid, ap.tile)){
+        return { pid, actionType: 'optGang', delayMs: 3000 };
+      }
+      return { pid, actionType: 'optPass', delayMs: 500 };
+    }
+    return null;
+  }
+
+  if(ap?.type === 'selfAct' || ap?.type === 'zimoReady'){
+    const pid = ap.player;
+    if(!pid || !mjIsPlayerOffline(d, pid) || !mjIsPlayerTenpaiState(d, pid)) return null;
+    const hand = d.hands?.[pid] || [];
+    const melds = d.melds?.[pid] || [];
+    if(ap.type === 'zimoReady' || (ap.acts?.zimo && mjIsWinWithMelds(hand, melds.length))){
+      return { pid, actionType: 'selfZimo', delayMs: 3000 };
+    }
+    const kongPlan = mjFindOfflineValidKong(hand, melds);
+    if(kongPlan){
+      return { pid, actionType: 'selfKong', delayMs: 3000 };
+    }
+    return { pid, actionType: 'selfDiscard', delayMs: 3000 };
+  }
+
+  if(!ap){
+    const pid = order[d.turnIndex];
+    if(!pid || !mjIsPlayerOffline(d, pid) || !mjIsPlayerTenpaiState(d, pid)) return null;
+    if(d.drawPhase){
+      return { pid, actionType: 'draw', delayMs: 1000 };
+    }
+    const hand = d.hands?.[pid] || [];
+    const melds = d.melds?.[pid] || [];
+    if(mjIsWinWithMelds(hand, melds.length)){
+      return { pid, actionType: 'selfZimo', delayMs: 3000 };
+    }
+    const kongPlan = mjFindOfflineValidKong(hand, melds);
+    if(kongPlan){
+      return { pid, actionType: 'selfKong', delayMs: 3000 };
+    }
+    return { pid, actionType: 'selfDiscard', delayMs: 3000 };
+  }
+
+  return null;
+}
+
+function mjScheduleOfflineTenpaiBot(d){
+  if(!currentRoomId || currentType !== 'mahjong' || !currentKey || !d || d.gameState !== 'playing'){
+    mjClearOfflineBotTimer();
+    return;
+  }
+  if(document.visibilityState === 'hidden' || mjIsPlayerOffline(d, currentKey)){
+    mjClearOfflineBotTimer();
+    return;
+  }
+  const task = mjDetectOfflineTenpaiTask(d);
+  if(!task){
+    mjClearOfflineBotTimer();
+    return;
+  }
+  const ap = d.actionPending;
+  const apSig = ap ? `${ap.type || 'opts'}:${ap.createdAt || 0}` : 'none';
+  const botKey = `${d.roundNum || 0}|${d.turnIndex}|${d.drawPhase ? 1 : 0}|${apSig}|${task.pid}|${task.actionType}`;
+  if(botKey === mjOfflineBotKey && mjOfflineBotTimer) return;
+
+  mjClearOfflineBotTimer();
+  mjOfflineBotKey = botKey;
+  const order = d.playerOrder || [];
+  const onlinePlayers = order.filter(pid => !mjIsPlayerOffline(d, pid));
+  const onlineRank = Math.max(0, onlinePlayers.indexOf(currentKey));
+  const totalDelay = task.delayMs + onlineRank * 450;
+
+  mjOfflineBotTimer = setTimeout(() => {
+    mjOfflineBotTimer = null;
+    if(roomCache) mjExecuteOfflineTenpaiTask(roomCache, botKey, task);
+  }, totalDelay);
+}
+
+async function mjExecuteOfflineTenpaiTask(snapshot, expectedBotKey, task){
+  if(mjOfflineBotBusy || !currentRoomId || currentType !== 'mahjong') return;
+  if(document.visibilityState === 'hidden') return;
+  if(!snapshot || snapshot.gameState !== 'playing') return;
+  if(mjOfflineBotKey !== expectedBotKey) return;
+
+  mjOfflineBotBusy = true;
+  try {
+    await runTransaction(ref(db, `majong_room/${currentRoomId}`), cur => {
+      if(!cur || cur.gameState !== 'playing') return;
+      if((cur.roundNum || 0) !== (snapshot.roundNum || 0)) return;
+      const curTask = mjDetectOfflineTenpaiTask(cur);
+      if(!curTask || curTask.pid !== task.pid || curTask.actionType !== task.actionType) return;
+      if(!mjIsPlayerOffline(cur, task.pid) || !mjIsPlayerTenpaiState(cur, task.pid)) return;
+
+      const pid = task.pid;
+      const order = cur.playerOrder || [];
+      const curAp = cur.actionPending;
+
+      if(task.actionType === 'draw'){
+        if(curAp || !cur.drawPhase || order[cur.turnIndex] !== pid) return;
+        if(mjShouldRyukyoku(cur.deck)){
+          return applySlashUpdates(cur, mjRyukyokuPayload());
+        }
+        const deck = [...(cur.deck || [])];
+        const drawn = deck.shift();
+        const hand = [...(cur.hands?.[pid] || []), drawn];
+        const flowerArr = [...((cur.flowers || {})[pid] || [])];
+        drawWithFlowerReplace(hand, flowerArr, deck);
+        const upd = {};
+        upd[`hands/${pid}`] = hand;
+        upd[`flowers/${pid}`] = flowerArr;
+        upd['deck'] = deck;
+        upd['drawPhase'] = false;
+        upd[`gangDraw/${pid}`] = null;
+        upd[`lastDrawn/${pid}`] = hand[hand.length - 1]?.uid ?? null;
+        upd['turnUpdatedAt'] = Date.now();
+        const myMelds = cur.melds?.[pid] || [];
+        const acts = mjBuildSelfAct(hand, myMelds, true);
+        if(Object.keys(acts).length){
+          upd['actionPending'] = { type: 'selfAct', player: pid, acts, createdAt: Date.now() };
+        }
+        if(mjShouldRyukyoku(deck) && !acts.zimo){
+          Object.assign(upd, mjRyukyokuPayload());
+        }
+        return applySlashUpdates(cur, upd);
+      }
+
+      if(task.actionType === 'selfZimo'){
+        if(order[cur.turnIndex] !== pid || cur.drawPhase) return;
+        const hand = cur.hands?.[pid] || [];
+        const myMelds = cur.melds?.[pid] || [];
+        if(!mjIsWinWithMelds(hand, myMelds.length)) return;
+        return applySlashUpdates(cur, mjBuildZimoSettlement(cur, pid));
+      }
+
+      if(task.actionType === 'selfKong'){
+        if(order[cur.turnIndex] !== pid || cur.drawPhase) return;
+        if(curAp && !(curAp.type === 'selfAct' && curAp.player === pid)) return;
+        const myHand = [...(cur.hands?.[pid] || [])];
+        const myMelds = cur.melds?.[pid] || [];
+        const kongPlan = mjFindOfflineValidKong(myHand, myMelds);
+        if(!kongPlan) return;
+        const targetId = kongPlan.targetId;
+
+        if(kongPlan.type === 'angang'){
+          const tileObj = myHand.find(t => t.id === targetId);
+          if(!tileObj) return;
+          let removed = 0;
+          const newHand = myHand.filter(t => {
+            if(t.id === targetId && removed < 4){ removed++; return false; }
+            return true;
+          });
+          const melds = { ...(cur.melds || {}) };
+          melds[pid] = [...(melds[pid] || []), { type: 'angang', tiles: [tileObj, tileObj, tileObj, tileObj] }];
+          const deck = [...(cur.deck || [])];
+          const flowerArr = [...((cur.flowers || {})[pid] || [])];
+          if(!deck.length || mjShouldRyukyoku(deck)){
+            return applySlashUpdates(cur, mjRyukyokuPayload());
+          }
+          const extra = deck.shift();
+          newHand.push(extra);
+          drawWithFlowerReplace(newHand, flowerArr, deck);
+          const upd = {};
+          upd[`hands/${pid}`] = newHand;
+          upd[`flowers/${pid}`] = flowerArr;
+          upd['melds'] = melds;
+          upd['deck'] = deck;
+          upd[`lastDrawn/${pid}`] = newHand[newHand.length - 1]?.uid ?? null;
+          upd[`gangDraw/${pid}`] = true;
+          upd['actionPending'] = null;
+          upd['drawPhase'] = false;
+          upd['turnUpdatedAt'] = Date.now();
+          const nextActs = mjBuildSelfAct(newHand, melds[pid], true);
+          if(Object.keys(nextActs).length){
+            upd['actionPending'] = { type: 'selfAct', player: pid, acts: nextActs, createdAt: Date.now() };
+          } else if(mjShouldRyukyoku(deck)){
+            Object.assign(upd, mjRyukyokuPayload());
+          }
+          return applySlashUpdates(cur, upd);
+        }
+
+        if(kongPlan.type === 'addgang'){
+          const robTile = MJ_TILE_MAP[targetId];
+          const robbers = order.filter(opid =>
+            opid !== pid && mjIsActivePlayer(cur, opid) &&
+            mjCanHu(cur.hands?.[opid] || [], robTile, (cur.melds?.[opid] || []).length)
+          );
+          if(robbers.length){
+            const clean = JSON.parse(JSON.stringify(myHand.find(t => t.id === targetId) || robTile));
+            return applySlashUpdates(cur, {
+              actionPending: {
+                tile: clean, from: pid,
+                options: robbers.map(opid => ({ pid: opid, types: ['hu'], chiOpts: [] })),
+                robKong: true, gangTargetId: targetId,
+                afterTurn: cur.turnIndex, createdAt: Date.now()
+              }
+            });
+          }
+          return applySlashUpdates(cur, mjBuildAddGangSettlement(cur, pid, targetId));
+        }
+      }
+
+      if(task.actionType === 'selfDiscard'){
+        if(order[cur.turnIndex] !== pid || cur.drawPhase) return;
+        if(curAp && !(curAp.type === 'selfAct' && curAp.player === pid)) return;
+        const hand = [...(cur.hands?.[pid] || [])];
+        const discardIdx = mjFindOfflineDiscardIndex(cur, pid);
+        if(discardIdx < 0 || discardIdx >= hand.length) return;
+        const tile = hand[discardIdx];
+        const newHand = hand.filter((_, i) => i !== discardIdx);
+        const discards = [...(cur.discards || []), { ...tile, by: pid }];
+        const opts = [];
+        const nextIdx = mjNextActiveIndex(cur, order.indexOf(pid));
+        const nextPid = order[nextIdx];
+        order.forEach(opid => {
+          if(opid === pid) return;
+          if(!mjIsActivePlayer(cur, opid)) return;
+          const ph = cur.hands?.[opid] || [];
+          const types = []; let chiOpts = [];
+          const phMelds = (cur.melds?.[opid] || []).length;
+          if(mjCanHu(ph, tile, phMelds)) types.push('hu');
+          if(mjCanGang(ph, tile)) types.push('gang');
+          if(mjCanPeng(ph, tile)) types.push('peng');
+          if(opid === nextPid){
+            chiOpts = mjCanChi(ph, tile);
+            if(chiOpts.length) types.push('chi');
+          }
+          if(types.length) opts.push({ pid: opid, types, chiOpts });
+        });
+        const upd = {};
+        upd[`hands/${pid}`] = newHand;
+        upd[`lastDrawn/${pid}`] = null;
+        upd[`gangDraw/${pid}`] = null;
+        upd['discards'] = discards;
+        if(opts.length){
+          upd['actionPending'] = { tile, from: pid, options: opts, afterTurn: cur.turnIndex, createdAt: Date.now() };
+          upd['activeDiscard'] = true;
+        } else {
+          upd['turnIndex'] = nextIdx;
+          upd['drawPhase'] = true;
+          upd['actionPending'] = null;
+          upd['turnUpdatedAt'] = Date.now();
+          upd['activeDiscard'] = true;
+        }
+        return applySlashUpdates(cur, upd);
+      }
+
+      if(task.actionType === 'optHu'){
+        if(!curAp?.tile || (curAp.responded || {})[pid]) return;
+        const huIntents = { ...(curAp.huIntents || {}), [pid]: true };
+        const responded = { ...(curAp.responded || {}), [pid]: true };
+        const newAp = { ...curAp, huIntents, responded };
+        const highest = mjGetHighestPriorityHuPlayer(cur, newAp);
+        if(highest === pid){
+          return applySlashUpdates(cur, mjBuildHuSettlement(cur, pid, curAp));
+        }
+        return applySlashUpdates(cur, {
+          'actionPending/huIntents': huIntents,
+          'actionPending/responded': responded
+        });
+      }
+
+      if(task.actionType === 'optGang'){
+        if(!curAp?.tile || (curAp.responded || {})[pid]) return;
+        if(!mjAllHuPlayersPassed(curAp)){
+          return applySlashUpdates(cur, {
+            'actionPending/gangIntent': pid,
+            'actionPending/responded': { ...(curAp.responded || {}), [pid]: true }
+          });
+        }
+        if(!curAp.pengIntent){
+          const gangUpd = mjBuildGangSettlement(cur, pid, curAp);
+          if(gangUpd.gameState === 'ended' && gangUpd.endType === 'ryukyoku'){
+            return applySlashUpdates(cur, mjRyukyokuPayload());
+          }
+          return applySlashUpdates(cur, gangUpd);
+        }
+        return applySlashUpdates(cur, {
+          'actionPending/gangIntent': pid,
+          'actionPending/responded': { ...(curAp.responded || {}), [pid]: true }
+        });
+      }
+
+      if(task.actionType === 'optPass'){
+        if(!curAp?.options || (curAp.responded || {})[pid]) return;
+        const responded = { ...(curAp.responded || {}), [pid]: true };
+        const newAp = { ...curAp, responded };
+        const resolved = mjTryResolveIntents(cur, newAp);
+        if(resolved){
+          return applySlashUpdates(cur, resolved);
+        }
+        const activeOpts = (curAp.options || []).filter(o => mjIsActivePlayer(cur, o.pid));
+        const allResponded = activeOpts.every(o => responded[o.pid]);
+        const upd = (allResponded && mjAllHuPlayersPassed(newAp) && !mjTryResolveIntents(cur, newAp))
+          ? mjResolvePendingAfterPass(cur, [])
+          : { 'actionPending/responded': responded };
+        return applySlashUpdates(cur, upd);
+      }
+    });
+  } catch(err){
+    console.error('mjExecuteOfflineTenpaiTask error:', err);
+  } finally {
+    mjOfflineBotBusy = false;
   }
 }
 
@@ -2999,6 +3608,8 @@ function renderMJ(d){
     closeWinOverlay();
     lastWinKey='';
   }
+  scheduleMjActionTimeout(d);
+  mjScheduleOfflineTenpaiBot(d);
   mjAutoRecoverDeadlock(d);
   if(chiPickerResolve){
     const apNow=d?.actionPending;
